@@ -1,0 +1,171 @@
+/* === 全域樣式 === */
+body {
+  font-family: Arial, sans-serif;
+  margin: 0; 
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;      /* 允許換行 */
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+/* 左側面板 */
+#leftPanel {
+  flex: 0 0 800px;      /* 桌面寬度固定 */
+  min-width: 300px;     /* 手機最小寬度 */
+  background: #f7f7f7;
+  padding: 15px;
+  border-right: 2px solid #ccc;
+  box-sizing: border-box;
+}
+
+/* 地圖容器 */
+#map {
+  display: flex;
+  flex-direction: column-reverse; /* y=0 在底部 */
+  border: 1px solid #333;
+  padding: 10px;
+  background: linear-gradient(#aef,#fff);
+  margin-bottom: 10px;
+  width: fit-content;
+}
+
+/* 每一列 row 水平排列 */
+#map .row { display: flex; }
+
+/* 單格 tile */
+.tile {
+  width: 48px;
+  height: 48px;
+  border: 1px solid #aaa;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #666;
+  position: relative;
+}
+
+/* 玩家顯示 */
+#player {
+  width: 36px;
+  height: 36px;
+  background: orange;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: 0.3s;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 10;
+}
+
+/* 狀態訊息 */
+#status {
+  margin-top: 10px;
+  font-weight: bold;
+}
+
+/* Blockly 區域 */
+#blocklyDiv {
+  flex: 1 1 auto;
+  min-width: 300px;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+/* 按鈕 */
+button {
+  padding: 8px 15px;
+  margin-top: 5px;
+  cursor: pointer;
+}
+
+h3 { margin-top: 0; }
+
+.tile.safe { background: #FFF; }     /* 綠色安全格 */
+.tile.target { background: red; z-index:5; position: relative; }
+
+/* === 響應式手機或窄螢幕 === */
+@media screen and (max-width: 768px) {
+  body {
+    flex-direction: column;   /* 上下排列 */
+  }
+  #leftPanel {
+    width: 100%;
+    border-right: none;
+    border-bottom: 2px solid #ccc;
+  }
+  #blocklyDiv {
+    width: 100%;
+    height: 400px; /* 可自行調整 Blockly 區域高度 */
+  }
+}
+
+/* 關卡按鈕樣式 */
+.levelButton {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #666;
+  margin: 2px;
+  cursor: pointer;
+  background-color: white; /* 預設：未通關 */
+  color: #333;
+  font-weight: bold;
+  transition: background-color 0.2s;
+  border-radius: 4px;
+}
+
+.levelButton.status-0 { background:#eee; }
+.levelButton.status-1 { background:#ccffcc; }
+.levelButton.status-2 { background:#66cc66; color:white; }
+
+#levelInfo {
+  display: flex;
+  justify-content: space-between; /* 左右對齊 */
+  align-items: center;
+  flex-wrap: wrap; /* 若寬度不足，自動換行 */
+  margin-bottom: 10px;
+}
+#goalText { flex: 1; } 
+
+#levelHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+/* style.css */
+
+/* 分頁導航按鈕 (< 和 >) */
+.navButton {
+    background-color: #ffc107; /* 黃色 */
+    color: #333;
+    font-weight: bold;
+    font-size: 18px;
+    width: 40px; 
+    padding: 0;
+}
+.navButton:hover {
+    background-color: #e0a800;
+}
+.navButton:disabled {
+    background-color: #ddd;
+    color: #999;
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+/* 推薦關卡的金框效果 */
+.current-progress {
+    border: 3px solid #FFD700 !important;
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.7); }
+    70% { box-shadow: 0 0 0 10px rgba(255, 215, 0, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0); }
+}
