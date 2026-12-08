@@ -113,6 +113,23 @@ if ($req_level_id > 0) {
 // 檢查是否全破
 $allCleared = count($levels_block) > 0 && 
               array_reduce($levels_block, fn($ok, $l) => $ok && $l['status'] === 2, true);
+
+// --- 3. 讀取玩家的角色行走圖 ---
+$playerIcon = 'img/Actor1.png'; // 預設圖
+$playerIconNum = 0;             // 預設第 0 張
+
+$uid = intval($user_id);
+// ⚠️ 請確認 mined_player_position 的玩家編號欄位名稱是 user_id（如果不是，請改成實際欄位名，例如 id 或 player_id）
+$sql_icon = "SELECT icon, icon_num FROM mined_player_position WHERE user_id = $uid LIMIT 1";
+$res_icon = $conn->query($sql_icon);
+
+if ($res_icon && $row_icon = $res_icon->fetch_assoc()) {
+    if (!empty($row_icon['icon'])) {      
+        // 💡 如果資料庫只存檔名（如 Actor1.png），請改用下面這行：
+         $playerIcon = '../dig/' . $row_icon['icon'];
+    }
+    $playerIconNum = intval($row_icon['icon_num']);
+}
 ?>
 
 <!DOCTYPE html>
@@ -127,8 +144,10 @@ $allCleared = count($levels_block) > 0 &&
   window.initialLevel = <?php echo $initialLevel; ?>;
   window.currentMissionId = <?php echo $mission_id; ?>; // 讓 game.js 知道現在是不是任務模式
   window.isGuest = false;
+  window.playerIcon = <?php echo json_encode($playerIcon, JSON_UNESCAPED_UNICODE); ?>;
+  window.playerIconNum = <?php echo $playerIconNum; ?>;  
 </script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2026">
 </head>
 <body>
 
@@ -194,7 +213,7 @@ $allCleared = count($levels_block) > 0 &&
 
 <script src="blocks.js"></script>
 <script src="generator.js"></script>
-<script src="game.js?v=20260225-3"></script>
+<script src="game.js?v=20261204-2"></script>
 
 <script>
 window.onload = () => {

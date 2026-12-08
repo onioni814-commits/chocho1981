@@ -255,9 +255,8 @@ body {
         </form>
         <a href="blockly-admin.php" class="btn btn-primary">⚙️ 管理關卡</a>
         <a href="admin_mission.php" class="btn">⚙️ 管理任務</a>
-        <a href="blockly_mission_list.php" class="btn">⚙️ 任務列表</a>
         <a href="admin_progress.php" class="btn">📊 進度監控</a>
-        <a href="index.php" class="btn" style="background:#5bc0de">⬅️ 回遊戲首頁</a>
+        <a href="../admin" class="btn" style="background:#5bc0de">⬅️ 回系統管理</a>
     </div>
 </div>
 

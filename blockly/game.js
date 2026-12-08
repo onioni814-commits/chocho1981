@@ -6,12 +6,72 @@ let currentLevelPage = 0;
 
 let current = window.initialLevel || 0;
 let currentMissionId = window.currentMissionId || 0; // 0 代表主線
-let player = { x:0, y:0, dir: 0, path:[] };
+let player = { x:0, y:0, dir: 0, path:[], walkFrame: 1, isMoving: false };
 let workspace;
 const yMin = -5;
 const yMax = 5;
 const xMin = -7;
 const xMax = 7;
+
+// 讀取資料庫傳來的角色圖與編號 (0~7)
+const ACTOR_IMG_PATH = window.playerIcon || "img/Actor1.png";
+const ACTOR_ICON_NUM = Number.isInteger(Number(window.playerIconNum))
+  ? Math.max(0, Math.min(7, Number(window.playerIconNum)))
+  : 0;
+const SPRITE_SIZE = 44; // 角色顯示大小（px），可依格子大小微調
+const TILE_SIZE = 48;   // 單一格子寬高（px）
+
+// 預設為 8 人圖 (12x8)，載入後會依長寬比自動切換成單人圖 (3x4)
+let sheetCols = 12;
+let sheetRows = 8;
+
+const actorPreload = new Image();
+actorPreload.onload = () => {
+  const ratio = actorPreload.naturalWidth / actorPreload.naturalHeight;
+  if (ratio < 1.2) {
+    // 單人行走圖 (3 欄 x 4 列，如 196x196 或 144x192)
+    sheetCols = 3;
+    sheetRows = 4;
+  } else {
+    // 8 人行走圖 (12 欄 x 8 列，如 576x384)
+    sheetCols = 12;
+    sheetRows = 8;
+  }
+  if (document.getElementById("player")) {
+    draw();
+  }
+};
+actorPreload.src = ACTOR_IMG_PATH;
+
+// 遊戲方向 (0:上, 1:右, 2:下, 3:左) 對應到行走圖的列數 (0:下, 1:左, 2:右, 3:上)
+const DIR_TO_ROW = {
+  0: 3, // 上
+  1: 2, // 右
+  2: 0, // 下
+  3: 1  // 左
+};
+
+// 走路影格順序：左腳(0) -> 站立(1) -> 右腳(2) -> 站立(1)
+const WALK_CYCLE = [0, 1, 2, 1];
+
+// 水晶精靈圖設定（!Crystal.png 為 12 欄 x 8 列，單格比例 1:2）
+const CRYSTAL_IMG_PATH = "img/!Crystal.png";
+const CRYSTAL_W = 24; // 水晶寬度（px），想放大可改成 28 或 32
+const CRYSTAL_H = 48; // 水晶高度（px），維持寬度的 2 倍才不會變形
+const CRYSTAL_CYCLE = [0, 1, 2, 1]; // 閃爍旋轉順序：1 -> 2 -> 3 -> 2
+let crystalStep = 0;
+
+// 啟動水晶動畫（每 220 毫秒換一格）
+setInterval(() => {
+  crystalStep = (crystalStep + 1) % CRYSTAL_CYCLE.length;
+  const frameOffset = CRYSTAL_CYCLE[crystalStep];
+
+  document.querySelectorAll(".crystal-sprite").forEach(el => {
+    const baseCol = el.dataset.color === "blue" ? 9 : 0; // 紅水晶 0~2，藍水晶 9~11
+    const col = baseCol + frameOffset;
+    el.style.backgroundPosition = `-${col * CRYSTAL_W}px 0px`;
+  });
+}, 220);
 
 //---------------------------------
 // 1) 定義積木
@@ -204,7 +264,7 @@ async function collectItem(color) {
   if (remaining <= 0) {
     document.getElementById("status").innerText = "❌ 這裡已經沒有水晶了！";
     tile.classList.remove("item");
-    tile.innerHTML = "";
+    crystalSpan?.remove();
     await new Promise(r => setTimeout(r, 500));
     return;
   }
@@ -221,7 +281,7 @@ async function collectItem(color) {
 
   if (remaining <= 0) {
     tile.classList.remove("item");
-    tile.innerHTML = "";
+    crystalSpan?.remove();
   } else {
     if (countSpan) countSpan.innerText = remaining;
   }
@@ -234,7 +294,6 @@ function updateCollectionStatus() {
   const red = player.collected.red || 0;
   const blue = player.collected.blue || 0;
 
-  // 加上 || [] 保護，避免這關沒有設定 collect_items 時發生錯誤
   const items = currentLevelData.collect_items || [];
 
   const redGoal = items
@@ -245,7 +304,6 @@ function updateCollectionStatus() {
     .filter(i => i.type === "blue")
     .reduce((sum, i) => sum + (i.count || 0), 0);
 
-  // 用陣列來收集要顯示的訊息
   let statusParts = [];
 
   if (redGoal > 0) {
@@ -256,35 +314,36 @@ function updateCollectionStatus() {
     statusParts.push(`🔵藍水晶 ${blue}/${blueGoal}`);
   }
 
-  // 判斷是否有訊息需要顯示
   if (statusParts.length > 0) {
-    // 如果有，用全形空白把陣列連接起來
-    document.getElementById("status").innerText = statusParts.join("　");
+    document.getElementById("status").innerText = statusParts.join(" ");
   } else {
-    // 如果這關完全不需要收集水晶，就清空狀態訊息
     document.getElementById("status").innerText = "";
   }
 }
 
 //---------------------------------
-// 3) draw 函式，更新玩家畫面
+// 3) draw 函式，更新玩家畫面（自動相容單人圖與 8 人圖）
 //---------------------------------
 function draw() {
   let p = document.getElementById("player");
   const map = document.getElementById("map");
-  const rowDiv = map.children[Math.round(player.y - yMin)];
-  const tile = rowDiv?.children[Math.round(player.x - xMin)];
+  const baseRow = Math.round(player.y);
+  const baseCol = Math.round(player.x);
+  const rowDiv = map.children[baseRow - yMin];
+  const tile = rowDiv?.children[baseCol - xMin];
 
   if (!p) {
     p = document.createElement("div");
     p.id = "player";
     p.style.position = "absolute";
-    p.style.width = "36px";
-    p.style.height = "36px";
-    p.style.display = "flex";
-    p.style.justifyContent = "center";
-    p.style.alignItems = "center";
-    p.style.transition = "transform 0.25s ease";
+    p.style.width = `${SPRITE_SIZE}px`;
+    p.style.height = `${SPRITE_SIZE}px`;
+    p.style.backgroundImage = `url('${ACTOR_IMG_PATH}')`;
+    p.style.backgroundRepeat = "no-repeat";
+    p.style.imageRendering = "pixelated";
+    p.style.zIndex = "10";
+    p.style.pointerEvents = "none";
+    p.style.setProperty("transition", "none", "important");
     tile?.appendChild(p);
   }
 
@@ -292,17 +351,23 @@ function draw() {
     tile.appendChild(p);
   }
 
-  const offsetX = (player.x % 1) * 48;
-  const offsetY = (player.y % 1) * 48;
+  // 依偵測到的欄列數動態設定背景尺寸
+  p.style.backgroundSize = `${SPRITE_SIZE * sheetCols}px ${SPRITE_SIZE * sheetRows}px`;
 
-  let emoji = "⬆️"; 
-  switch (player.dir) {
-    case 0: emoji = "⬆️"; break; 
-    case 1: emoji = "➡️"; break; 
-    case 2: emoji = "⬇️"; break; 
-    case 3: emoji = "⬅️"; break; 
-  }
-  p.innerText = emoji;
+  // 計算小數點偏移量，讓移動過程平滑
+  const offsetX = (player.x - baseCol) * TILE_SIZE;
+  const offsetY = -(player.y - baseRow) * TILE_SIZE;
+
+  // 單人圖偏移為 0；8 人圖才計算 0~7 號角色的起始偏移量
+  const isSingleChar = (sheetCols === 3);
+  const charColOffset = isSingleChar ? 0 : (ACTOR_ICON_NUM % 4) * 3;
+  const charRowOffset = isSingleChar ? 0 : Math.floor(ACTOR_ICON_NUM / 4) * 4;
+
+  // 加上方向與走路動作
+  const row = charRowOffset + (DIR_TO_ROW[player.dir] ?? 0);
+  const col = charColOffset + (player.isMoving ? player.walkFrame : 1);
+
+  p.style.backgroundPosition = `-${col * SPRITE_SIZE}px -${row * SPRITE_SIZE}px`;
   p.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
 }
 
@@ -386,22 +451,32 @@ async function loadLevel(i, reloadBlocks = true) {
         const tile = map.children[item.y - yMin]?.children[item.x - xMin];
         if (tile) {
           tile.classList.add("item");
-          tile.dataset.type = item.type; 
+          tile.dataset.type = item.type;
+
+          const baseCol = item.type === "blue" ? 9 : 0;
 
           const crystalSpan = document.createElement("span");
-          crystalSpan.style.display = "flex";       
-          crystalSpan.style.justifyContent = "center";
-          crystalSpan.style.alignItems = "center";
-          crystalSpan.style.width = "100%";
-          crystalSpan.style.height = "100%";
-          crystalSpan.style.fontSize = "24px";
-          crystalSpan.innerText = item.type === "red" ? "🔴" : "🔵";
+          crystalSpan.className = "crystal-sprite";
+          crystalSpan.dataset.color = item.type;
+          crystalSpan.style.position = "absolute";
+          crystalSpan.style.left = "50%";
+          crystalSpan.style.top = "50%";
+          crystalSpan.style.transform = "translate(-50%, -50%)";
+          crystalSpan.style.width = `${CRYSTAL_W}px`;
+          crystalSpan.style.height = `${CRYSTAL_H}px`;
+          crystalSpan.style.backgroundImage = `url('${CRYSTAL_IMG_PATH}')`;
+          crystalSpan.style.backgroundRepeat = "no-repeat";
+          crystalSpan.style.backgroundSize = `${CRYSTAL_W * 12}px ${CRYSTAL_H * 8}px`;
+          crystalSpan.style.backgroundPosition = `-${baseCol * CRYSTAL_W}px 0px`;
+          crystalSpan.style.imageRendering = "pixelated";
+          crystalSpan.style.pointerEvents = "none";
+          crystalSpan.style.setProperty("transition", "none", "important");
 
           if (item.count && item.count > 1) {
             const countSpan = document.createElement("span");
             countSpan.innerText = item.count;
             countSpan.style.position = "absolute";
-            countSpan.style.right = "2px";
+            countSpan.style.right = "-6px";
             countSpan.style.bottom = "0px";
             countSpan.style.fontSize = "12px";
             countSpan.style.fontWeight = "bold";
@@ -410,7 +485,7 @@ async function loadLevel(i, reloadBlocks = true) {
             crystalSpan.appendChild(countSpan);
           }
 
-          tile.innerHTML = ""; 
+          tile.innerHTML = "";
           tile.appendChild(crystalSpan);
         }
       });
@@ -431,7 +506,9 @@ async function loadLevel(i, reloadBlocks = true) {
     player.x = L.start?.x ?? 0;
     player.y = L.start?.y ?? 0;
     player.path = [{ x: player.x, y: player.y }];
-    player.dir = L.start_dir ?? 1; 
+    player.dir = L.start_dir ?? 1;
+    player.walkFrame = 1;
+    player.isMoving = false;
 
     if (reloadBlocks) { 
         if (window.isGuest) {
@@ -474,12 +551,52 @@ async function loadLevel(i, reloadBlocks = true) {
 }
 
 //---------------------------------
-// 5) 動畫移動
+// 5) 動畫移動（平滑走路動畫）
 //---------------------------------
 player.hitUnsafe = false; 
 
+function animateMove(startX, startY, endX, endY, duration = 300) {
+  return new Promise(resolve => {
+    const startTime = performance.now();
+    player.isMoving = true;
+
+    function step(now) {
+      const elapsed = now - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+
+      player.x = startX + (endX - startX) * progress;
+      player.y = startY + (endY - startY) * progress;
+
+      // 依進度切換走路動作 (0 -> 1 -> 2 -> 1)
+      const cycleIndex = Math.min(Math.floor(progress * WALK_CYCLE.length), WALK_CYCLE.length - 1);
+      player.walkFrame = WALK_CYCLE[cycleIndex];
+
+      draw();
+
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      } else {
+        player.x = endX;
+        player.y = endY;
+        player.isMoving = false;
+        player.walkFrame = 1; // 停下來恢復站立
+        draw();
+        resolve();
+      }
+    }
+
+    requestAnimationFrame(step);
+  });
+}
+
 async function move(dx = 0, dy = 0) {
   if (!currentLevelData) return;
+
+  // 依據移動方向自動更新面向（支援直接上下左右移動的積木）
+  if (dy > 0) player.dir = 0;
+  else if (dx > 0) player.dir = 1;
+  else if (dy < 0) player.dir = 2;
+  else if (dx < 0) player.dir = 3;
 
   const L = currentLevelData;
   let oldX = player.x, oldY = player.y;
@@ -491,26 +608,16 @@ async function move(dx = 0, dy = 0) {
 
   if (!safe) {
     player.hitUnsafe = true;
-    player.x = oldX + dx * 0.5;
-    player.y = oldY + dy * 0.5;
-    draw();
-    await new Promise(r => setTimeout(r, 200));
-
-    player.x = oldX;
-    player.y = oldY;
-    draw();
-    await new Promise(r => setTimeout(r, 200));
+    await animateMove(oldX, oldY, oldX + dx * 0.45, oldY + dy * 0.45, 160);
+    await animateMove(oldX + dx * 0.45, oldY + dy * 0.45, oldX, oldY, 160);
 
     document.getElementById("status").innerText = "❌ 還沒達成";
     disableRunBtn();
     return;
   }
 
-  player.x = newX;
-  player.y = newY;
+  await animateMove(oldX, oldY, newX, newY, 300);
   player.path.push({ x: newX, y: newY });
-  draw();
-  await new Promise(r => setTimeout(r, 300));
 }
 
 async function moveForward() {
@@ -527,8 +634,8 @@ async function moveForward() {
 //---------------------------------
 // 6) 移動快捷函式（供 generator.js 使用）
 //---------------------------------
-function moveRight(){ return move(1); }
-function moveLeft(){ return move(-1); }
+function moveRight(){ return move(1, 0); }
+function moveLeft(){ return move(-1, 0); }
 async function turnLeft() {
   player.dir = (player.dir + 3) % 4; 
   draw();
@@ -642,10 +749,7 @@ function checkWin() {
         lastUploadedBlocksXML = usedBlocksXML;
         if (!win) return;
 
-        // 不再猜檔名，統一送回 index.php
         const targetPage = 'index.php';
-        
-        // 抓取 mission_id (從 URL 或全域變數)
         const urlParams = new URLSearchParams(window.location.search);
         const mId = urlParams.get('mission_id') || window.currentMissionId || 0;
         const isMissionMode = parseInt(mId) > 0;
@@ -685,7 +789,7 @@ function checkWin() {
 
     // --- 4. 觸發存檔 ---
     if (win || (workspace && usedBlocksXML !== lastUploadedBlocksXML)) {
-        if (usedBlocksXML === lastUploadedBlocksXML) {
+        if (!win && usedBlocksXML === lastUploadedBlocksXML) {
             handleSuccess();
         } else {
             if (window.isGuest) {
@@ -701,7 +805,13 @@ function checkWin() {
                         mission: window.currentMissionId || 0
                     })
                 })
-                .then(() => handleSuccess())
+                .then(res => res.json())
+                .then((data) => {
+                    if (data && data.reward_msg) {
+                        alert("🎉 " + data.reward_msg);
+                    }
+                    handleSuccess();
+                })
                 .catch((err) => {
                     console.error("儲存發生錯誤", err);
                     handleSuccess(); 
@@ -743,8 +853,8 @@ function isPathAhead() {
   switch (player.dir) {
     case 0: nextY += 1; break;  
     case 1: nextX += 1; break;  
-    case 2: nextY -= 1; break;  
-    case 3: nextX -= 1; break;  
+    case 2: nextY -= 1; break; 
+    case 3: nextX -= 1; break; 
   }
   return L.safe?.some(s => s.x === nextX && s.y === nextY);
 }
@@ -773,5 +883,7 @@ function resetPlayer() {
   player.x = L.start.x;
   player.y = L.start.y;
   player.path = [{ x: player.x, y: player.y }];
+  player.walkFrame = 1;
+  player.isMoving = false;
   draw();
 }

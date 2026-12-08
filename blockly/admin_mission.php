@@ -39,7 +39,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // 處理拖曳後的順序關卡
         $selected_levels = $_POST['levels'] ?? []; 
         $selected_levels = array_map('intval', $selected_levels);
-        // ✨ 重要：移除 sort($selected_levels)，以保留自定義順序
         
         $levels_json = json_encode($selected_levels);
 
@@ -53,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// ✨ 新增：積木代碼 -> 中文名稱對照表 (與 blockly-admin.php 一致，用來判斷這關開放哪些積木)
+// 積木代碼 -> 中文名稱對照表
 $blocksListAdmin = [
     "controls_repeat_ext" => "重複",
     "repeat_while"        => "迴圈：當 (While)",
@@ -75,7 +74,7 @@ $blocksListAdmin = [
     "collect_blue"        => "採集藍水晶",
 ];
 
-// 讀取關卡列表 (供選擇用) + ✨ 同時組裝預覽資料
+// 讀取關卡列表 + 組裝預覽資料
 $all_levels = [];
 $level_preview_data = [];
 
@@ -102,7 +101,7 @@ while ($row = $res->fetch_assoc()) {
         }
     }
 
-    // 這關工具箱裡開放的積木（比對 toolbox_xml 字串）
+    // 這關工具箱裡開放的積木
     $usedBlocks = [];
     $toolboxXml = $row['toolbox_xml'] ?? '';
     foreach ($blocksListAdmin as $btype => $bname) {
@@ -161,7 +160,6 @@ while ($row = $res->fetch_assoc()) {
 <title>特殊任務管理系統 - 拖曳排序版</title>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 <script>
-// ✨ 新增：每個關卡的預覽資料（地圖、起終點、積木白名單）
 window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESCAPED_UNICODE); ?>;
 </script>
 <style>
@@ -171,18 +169,60 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
     th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
     th { background: #eee; }
-    .btn { padding: 5px 10px; text-decoration: none; border-radius: 4px; color: white; font-size: 14px; display: inline-block; cursor: pointer; border: none;}
+    .btn { padding: 6px 12px; text-decoration: none; border-radius: 4px; color: white; font-size: 14px; display: inline-block; cursor: pointer; border: none; }
     .btn-edit { background: #007bff; }
     .btn-del { background: #dc3545; }
+    .btn-add-mission { background: #28a745; font-weight: bold; }
     .btn-submit { background: #28a745; font-size: 16px; padding: 10px 20px; }
-    .form-box { background: #e9ecef; padding: 20px; border-radius: 8px; margin-bottom: 30px; border-left: 5px solid #007bff; }
     .form-group { margin-bottom: 15px; }
     label { display: block; font-weight: bold; margin-bottom: 5px; }
     input[type=text], textarea { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
 
-    /* ✨ 任務編排介面樣式 */
+    /* ✨ 新增：浮動視窗 (Modal) 樣式 */
+    .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        z-index: 1000;
+        display: none;
+        justify-content: center;
+        align-items: center;
+        padding: 20px;
+    }
+    .modal-content {
+        background: #fff;
+        width: 100%;
+        max-width: 920px;
+        max-height: 90vh;
+        overflow-y: auto;
+        border-radius: 8px;
+        padding: 24px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        border-top: 5px solid #007bff;
+        position: relative;
+    }
+    .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 15px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #eee;
+    }
+    .modal-header h2 { margin: 0; }
+    .modal-close {
+        background: none;
+        border: none;
+        font-size: 26px;
+        line-height: 1;
+        color: #666;
+        cursor: pointer;
+    }
+    .modal-close:hover { color: #000; }
+
+    /* 任務編排介面樣式 */
     .mission-builder { display: flex; gap: 20px; margin-top: 10px; }
-    .source-list, .target-list { flex: 1; background: #fff; border: 1px solid #ccc; padding: 10px; height: 350px; overflow-y: auto; border-radius: 4px; }
+    .source-list, .target-list { flex: 1; background: #fff; border: 1px solid #ccc; padding: 10px; height: 320px; overflow-y: auto; border-radius: 4px; }
     .list-title { font-weight: bold; margin-bottom: 10px; padding-bottom: 5px; border-bottom: 2px solid #007bff; display: flex; justify-content: space-between; }
     .level-chip { padding: 10px; margin: 5px 0; background: #f8f9fa; border: 1px solid #ddd; border-radius: 4px; cursor: move; display: flex; justify-content: space-between; align-items: center; transition: 0.2s; }
     .level-chip:hover { background: #e2e6ea; border-color: #adb5bd; }
@@ -192,7 +232,7 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
     .msg { padding: 10px; background: #d4edda; color: #155724; border-radius: 5px; margin-bottom: 15px; }
     .ghost { opacity: 0.4; background: #c8ebfb !important; }
 
-    /* ✨ 新增：關卡預覽小視窗樣式 */
+    /* 關卡預覽小視窗樣式 (z-index 高於 Modal) */
     #levelPreviewPopup {
         position: fixed;
         z-index: 99999;
@@ -202,16 +242,11 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
         box-shadow: 0 6px 16px rgba(0,0,0,0.3);
         padding: 10px;
         display: none;
-        pointer-events: none; /* 不擋滑鼠事件 */
+        pointer-events: none;
         max-width: 300px;
         font-size: 12px;
     }
-    #levelPreviewPopup .preview-title {
-        font-weight: bold;
-        margin-bottom: 6px;
-        color: #007bff;
-        font-size: 13px;
-    }
+    #levelPreviewPopup .preview-title { font-weight: bold; margin-bottom: 6px; color: #007bff; font-size: 13px; }
     #levelPreviewPopup .preview-grid {
         display: grid;
         grid-template-columns: repeat(15, 13px);
@@ -222,48 +257,86 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
         margin-bottom: 8px;
         border-radius: 3px;
     }
-    #levelPreviewPopup .preview-tile {
-        width: 13px; height: 13px;
-        background: #777;
-        font-size: 9px;
-        line-height: 13px;
-        text-align: center;
-        overflow: hidden;
-    }
+    #levelPreviewPopup .preview-tile { width: 13px; height: 13px; background: #777; font-size: 9px; line-height: 13px; text-align: center; overflow: hidden; }
     #levelPreviewPopup .preview-tile.safe   { background: #90ee90; }
     #levelPreviewPopup .preview-tile.target { background: #ff6b6b; }
     #levelPreviewPopup .preview-tile.start  { box-shadow: inset 0 0 0 2px #ffeb3b; }
     #levelPreviewPopup .preview-info { line-height: 1.7; color: #333; }
     #levelPreviewPopup .preview-blocks { margin-top: 6px; }
-    #levelPreviewPopup .block-tag {
-        display: inline-block;
-        background: #e9ecef;
-        border-radius: 3px;
-        padding: 1px 6px;
-        margin: 2px 2px 0 0;
-        font-size: 11px;
-        color: #444;
-    }
+    #levelPreviewPopup .block-tag { display: inline-block; background: #e9ecef; border-radius: 3px; padding: 1px 6px; margin: 2px 2px 0 0; font-size: 11px; color: #444; }
 </style>
 </head>
 <body>
 
 <div class="container">
-    <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h1>🛡️ 特殊任務順序管理</h1>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h1 style="margin:0;">🛡️ 特殊任務順序管理</h1>
         <div style="display:flex; gap: 10px;">
+            <button type="button" class="btn btn-add-mission" onclick="openAddModal()">➕ 新增任務</button>
             <a href="blockly-admin.php" class="btn btn-edit" style="background:#6c757d;">⚙️ 管理關卡</a>
-            <a href="blockly_mission_list.php" class="btn btn-edit" style="background:#6c757d;">⚙️ 任務列表</a>
-            <a href="index.php" class="btn btn-edit" style="background:#6c757d;">⬅️ 回首頁</a>
+            <a href="../admin" class="btn" style="background:#5bc0de;">⬅️ 回系統管理</a>
         </div>
     </div>
 
     <?php if ($msg): ?>
-        <div class="msg"><?php echo $msg; ?></div>
+        <div class="msg" style="margin-top:15px;"><?php echo $msg; ?></div>
     <?php endif; ?>
 
-    <div class="form-box">
-        <h2><?php echo $edit_data['id'] ? "✏️ 編輯任務 (ID: {$edit_data['id']})" : "➕ 新增任務"; ?></h2>
+    <!-- ✨ 現有任務列表移至最上方 -->
+    <h2 style="margin-top:20px;">📋 現有任務列表</h2>
+    <table>
+        <thead>
+            <tr>
+                <th width="50">ID</th>
+                <th width="200">任務名稱</th>
+                <th>描述</th>
+                <th>關卡教學路徑 (自定義順序，滑鼠移到編號上可預覽)</th>
+                <th width="180">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php foreach ($missions as $m): ?>
+                <tr>
+                    <td align="center"><?php echo $m['id']; ?></td>
+                    <td><strong><?php echo htmlspecialchars($m['title']); ?></strong></td>
+                    <td style="font-size:13px;"><?php echo htmlspecialchars($m['description']); ?></td>
+                    <td style="color:#0056b3;">
+                        <?php 
+                            $lvls = json_decode($m['levels_json'], true);
+                            if (is_array($lvls)) {
+                                $parts = [];
+                                foreach ($lvls as $lv) {
+                                    $parts[] = "<span class='level-chip' style='display:inline-block; padding:2px 6px; margin:2px; cursor:default;' data-level-id='{$lv}'>{$lv}</span>";
+                                }
+                                echo implode(" ➔ ", $parts);
+                            } else {
+                                echo "無";
+                            }
+                        ?>
+                    </td>
+                    <td style="white-space: nowrap;">
+                        <a href="index.php?mission_id=<?php echo $m['id']; ?>" target="_blank" class="btn" style="background:#28a745;">🔥 挑戰</a>
+                        <a href="?edit=<?php echo $m['id']; ?>" class="btn btn-edit">編輯</a>
+                        <form method="post" style="display:inline-block;" onsubmit="return confirm('確定要刪除？');">
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="id" value="<?php echo $m['id']; ?>">
+                            <button type="submit" class="btn btn-del">刪除</button>
+                        </form>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+</div>
+
+<!-- ✨ 新增／編輯任務浮動視窗 (編輯模式時自動顯示) -->
+<div id="missionModal" class="modal-overlay" style="display: <?php echo $edit_data['id'] ? 'flex' : 'none'; ?>;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2><?php echo $edit_data['id'] ? "✏️ 編輯任務 (ID: {$edit_data['id']})" : "➕ 新增任務"; ?></h2>
+            <button type="button" class="modal-close" onclick="closeMissionModal()" title="關閉">&times;</button>
+        </div>
+
         <form method="post" id="missionForm">
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="id" value="<?php echo $edit_data['id']; ?>">
@@ -296,7 +369,6 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
                         <?php 
                         if (is_array($edit_data['levels'])) {
                             foreach ($edit_data['levels'] as $lid) {
-                                // 找尋對應標題（簡單處理）
                                 $t = "Level " . $lid;
                                 foreach($all_levels as $al) if($al['id']==$lid) $t = $al['title'];
                                 
@@ -313,96 +385,73 @@ window.levelPreviewData = <?php echo json_encode($level_preview_data, JSON_UNESC
                 <small style="color:#666; margin-top:5px; display:block;">※ 儲存後將嚴格按照右側由上至下的順序顯示給玩家。</small>
             </div>
 
-            <button type="submit" class="btn btn-submit"><?php echo $edit_data['id'] ? "更新任務順序" : "建立任務"; ?></button>
-            <?php if ($edit_data['id']): ?>
-                <a href="admin_mission.php" class="btn" style="background:#6c757d; padding:10px 20px;">取消編輯</a>
-            <?php endif; ?>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <button type="submit" class="btn btn-submit"><?php echo $edit_data['id'] ? "更新任務順序" : "建立任務"; ?></button>
+                <button type="button" class="btn" style="background:#6c757d; padding:10px 20px;" onclick="closeMissionModal()">取消</button>
+            </div>
         </form>
     </div>
-
-    <h2>📋 現有任務列表</h2>
-    <table>
-        <thead>
-            <tr>
-                <th width="50">ID</th>
-                <th width="200">任務名稱</th>
-                <th>描述</th>
-                <th>關卡教學路徑 (自定義順序，滑鼠移到編號上可預覽)</th>
-                <th width="120">操作</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php foreach ($missions as $m): ?>
-                <tr>
-                    <td align="center"><?php echo $m['id']; ?></td>
-                    <td><strong><?php echo htmlspecialchars($m['title']); ?></strong></td>
-                    <td style="font-size:13px;"><?php echo htmlspecialchars($m['description']); ?></td>
-                    <td style="color:#0056b3;">
-                        <?php 
-                            $lvls = json_decode($m['levels_json'], true);
-                            if (is_array($lvls)) {
-                                $parts = [];
-                                foreach ($lvls as $lv) {
-                                    $parts[] = "<span class='level-chip' style='display:inline-block; padding:2px 6px; margin:2px; cursor:default;' data-level-id='{$lv}'>{$lv}</span>";
-                                }
-                                echo implode(" ➔ ", $parts);
-                            } else {
-                                echo "無";
-                            }
-                        ?>
-                    </td>
-                    <td>
-                        <a href="?edit=<?php echo $m['id']; ?>" class="btn btn-edit">編輯</a>
-                        <form method="post" style="display:inline-block;" onsubmit="return confirm('確定要刪除？');">
-                            <input type="hidden" name="action" value="delete">
-                            <input type="hidden" name="id" value="<?php echo $m['id']; ?>">
-                            <button type="submit" class="btn btn-del">刪除</button>
-                        </form>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
 </div>
 
-<!-- ✨ 新增：關卡預覽小視窗 -->
+<!-- 關卡預覽小視窗 -->
 <div id="levelPreviewPopup"></div>
 
 <script>
+// ✨ 浮動視窗控制
+const missionModal = document.getElementById('missionModal');
+const isEditMode = <?php echo $edit_data['id'] ? 'true' : 'false'; ?>;
+
+function openAddModal() {
+    missionModal.style.display = 'flex';
+}
+
+function closeMissionModal() {
+    if (isEditMode) {
+        // 編輯模式下關閉時，清除網址的 ?edit=ID 參數
+        window.location.href = 'admin_mission.php';
+    } else {
+        missionModal.style.display = 'none';
+    }
+}
+
+// 點擊背景遮罩或按 ESC 關閉視窗
+missionModal.addEventListener('click', function(e) {
+    if (e.target === missionModal) closeMissionModal();
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && missionModal.style.display === 'flex') {
+        closeMissionModal();
+    }
+});
+
 // 初始化拖曳排序功能
 const el = document.getElementById('selected_levels_container');
 Sortable.create(el, {
     animation: 150,
     ghostClass: 'ghost',
-    handle: '.level-chip', // 整個塊都可以拖曳
+    handle: '.level-chip',
     onEnd: function() {
         console.log('順序已調整');
     }
 });
 
-/**
- * 點擊左側關卡加入右側順序清單
- */
+// 點擊左側關卡加入右側順序清單
 function addLevel(id, title) {
     const container = document.getElementById('selected_levels_container');
     
     const div = document.createElement('div');
     div.className = 'level-chip';
-    div.setAttribute('data-level-id', id); // ✨ 新增：讓新加入的關卡也能預覽
+    div.setAttribute('data-level-id', id);
     div.innerHTML = `
         <span>#${id} - ${title}</span>
         <input type="hidden" name="levels[]" value="${id}">
         <span class="remove-btn" onclick="this.parentElement.remove()" title="移除">×</span>
     `;
     container.appendChild(div);
-    
-    // 自動滾動到底部
     container.scrollTop = container.scrollHeight;
 }
 
-// ============================================================
-// ✨ 新增：關卡預覽功能
-// ============================================================
+// 關卡預覽功能
 const levelPreviewPopup = document.getElementById('levelPreviewPopup');
 
 function escapeHtmlPreview(str) {
@@ -456,7 +505,7 @@ function buildLevelPreviewHTML(id, data) {
         <div class="preview-grid">${gridHtml}</div>
         <div class="preview-info">
             📝 ${data.description ? escapeHtmlPreview(data.description) : '（無描述）'}<br>
-            🎯 終點：(${data.target.x}, ${data.target.y})${collectInfo.length ? '　需採集：' + collectInfo.join(' ') : ''}<br>
+            🎯 終點：(${data.target.x}, ${data.target.y})${collectInfo.length ? ' 需採集：' + collectInfo.join(' ') : ''}<br>
             🧩 積木上限：${data.maxBlocks > 0 ? data.maxBlocks : '∞'}
         </div>
         <div class="preview-blocks">${blockTags}</div>
@@ -495,7 +544,7 @@ document.addEventListener('mousemove', function (e) {
 document.addEventListener('mouseout', function (e) {
     const chip = e.target.closest('[data-level-id]');
     if (!chip) return;
-    if (chip.contains(e.relatedTarget)) return; // 還在同一個關卡區塊內移動，不關閉
+    if (chip.contains(e.relatedTarget)) return;
     levelPreviewPopup.style.display = 'none';
 });
 </script>
