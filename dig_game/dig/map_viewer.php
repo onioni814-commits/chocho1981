@@ -48,7 +48,7 @@ $mapRes = $mysqli->query("
     
     WHERE b.z <> 0
     GROUP BY b.z
-    HAVING cnt > 50
+    HAVING cnt > 100
     ORDER BY cnt DESC
 ");
 
@@ -125,30 +125,54 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_map_data') {
     // 接收 z 參數，預設為 0
     $targetZ = isset($_GET['z']) ? (int)$_GET['z'] : 0;
 
-    $stmt = $mysqli->prepare("SELECT x, y, oro1, oro2, user_id FROM mined_blocks WHERE z = ?");
-    $stmt->bind_param("i", $targetZ);
+	$stmt = $mysqli->prepare("SELECT x, y, oro1, oro2, user_id, put_item, portal FROM mined_blocks WHERE z = ?");
+	$stmt->bind_param("i", $targetZ);
 
-    if (!$stmt->execute()) {
-        echo json_encode(["error" => "Database query failed: " . $mysqli->error]);
-        exit;
-    }
+	if (!$stmt->execute()) {
+		echo json_encode(["error" => "Database query failed: " . $mysqli->error]);
+		exit;
+	}
 
-    $result = $stmt->get_result();
+	$result = $stmt->get_result();
 
-    $blocks = [];
-    while ($row = $result->fetch_assoc()) {
-        $blocks[] = [
-            'gx' => (int)$row['x'],
-            'gy' => (int)$row['y'],
-            'oro1' => $row['oro1'],
-            'oro2' => $row['oro2'],
-            'user_id' => (int)$row['user_id']
-        ];
-    }
-    $stmt->close();
+	$blocks = [];
+	while ($row = $result->fetch_assoc()) {
+		$block = [
+			'gx' => (int)$row['x'],
+			'gy' => (int)$row['y'],
+			'oro1' => $row['oro1'],
+			'oro2' => $row['oro2'],
+			'user_id' => (int)$row['user_id']
+		];
 
-    echo json_encode($blocks);
-    exit;
+		// 檢查該格是否放有次元之門 (item_id = 35)
+		$hasPortalItem = false;
+		if (!empty($row['put_item'])) {
+			$putItem = json_decode($row['put_item'], true);
+			if (is_array($putItem) && !empty($putItem['35'])) {
+				$hasPortalItem = true;
+			}
+		}
+
+		if ($hasPortalItem && !empty($row['portal'])) {
+			$portalData = json_decode($row['portal'], true);
+			if (is_array($portalData) && isset($portalData['x'], $portalData['y'], $portalData['z'])) {
+				$block['portal'] = [
+					'x'    => (int)$portalData['x'],
+					'y'    => (int)$portalData['y'],
+					'z'    => (int)$portalData['z'],
+					'name' => $portalData['name'] ?? null
+				];
+			}
+		}
+
+		$blocks[] = $block;
+	}
+	$stmt->close();
+
+	echo json_encode($blocks);
+	exit;
+	
 }
 ?>
 <!DOCTYPE html>
@@ -275,6 +299,9 @@ let scale = 1.0;
 let isDragging = false;
 let startX, startY;
 let highlightUserId = null;
+let portals = [];   // 目前地圖上所有次元之門 {gx, gy, target:{x,y,z}, name}
+let currentZ = 0;   // 取代原本「直接讀 mapSelect.value」的寫法
+const mapCache = {}; // 依 z 軸快取地圖資料：{ [z]: { blocks, portals } }
 
 // PHP 傳來的玩家座標資料（含 z，才能正確判斷玩家目前身處哪個世界）
 // 這裡只是「頁面載入當下」資料庫裡的座標，之後會被 Socket.IO 即時座標覆蓋更新
@@ -292,47 +319,71 @@ function resizeCanvas() {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
-// 載入地圖函式 (支援切換 Z 軸)
-function loadMap(zVal) {
+// 統一處理畫面置中（已補上 * scale）
+function centerView(zVal, centerOverride) {
+    if (centerOverride) {
+        offsetX = -(centerOverride.x + 0.5) * tileSize * scale;
+        offsetY = -(centerOverride.y + 0.5) * tileSize * scale;
+    } else if (blocks.length > 0) {
+        if (hasPlayerPos && zVal === phpPlayerZ) {
+            offsetX = -(phpPlayerX + 0.5) * tileSize * scale;
+            offsetY = -(phpPlayerY + 0.5) * tileSize * scale;
+        } else {
+            let sumX = 0, sumY = 0;
+            for (let b of blocks) { sumX += b.gx; sumY += b.gy; }
+            offsetX = -(sumX / blocks.length + 0.5) * tileSize * scale;
+            offsetY = -(sumY / blocks.length + 0.5) * tileSize * scale;
+        }
+    } else {
+        offsetX = 0;
+        offsetY = 0;
+    }
+}
+
+// 載入地圖函式 (支援記憶體快取)
+function loadMap(zVal, centerOverride = null) {
+    currentZ = Number(zVal);
     const loadingEl = document.getElementById("loading");
+
+    // ✅ 如果這張地圖已經讀取過，直接從快取拿，秒切！
+    if (mapCache[currentZ]) {
+        blocks = mapCache[currentZ].blocks;
+        portals = mapCache[currentZ].portals;
+        centerView(currentZ, centerOverride);
+        loadingEl.style.display = "none";
+        draw();
+        return;
+    }
+
     loadingEl.style.display = "block";
     loadingEl.innerText = "載入地圖資料中...";
 
-    // 重置資料
     blocks = [];
-    images = {};
+    portals = [];
+    // ❌ 移除原本的 images = {}; 讓圖片快取跨地圖共用
 
-    fetch("?action=get_map_data&z=" + zVal)
+    fetch("?action=get_map_data&z=" + currentZ)
         .then(r => r.ok ? r.json() : Promise.reject(`HTTP ${r.status}`))
         .then(data => {
             if (data.error) throw new Error(data.error);
             blocks = data;
-            loadingEl.innerText = "載入圖片中...";
-            
-            if (blocks.length > 0) {
-                // 定位邏輯：
-                // 1. 如果玩家目前「本人就在」這張地圖（z 相符），就定位到玩家位置
-                // 2. 否則，定位到該地圖的中心點
-                if (hasPlayerPos && Number(zVal) === phpPlayerZ) {
-                    offsetX = -phpPlayerX * tileSize;
-                    offsetY = -phpPlayerY * tileSize;
-                } else {
-                    // 自動計算地圖中心
-                    let sumX = 0, sumY = 0;
-                    for(let b of blocks) {
-                        sumX += b.gx;
-                        sumY += b.gy;
-                    }
-                    const avgX = sumX / blocks.length;
-                    const avgY = sumY / blocks.length;
-                    
-                    offsetX = -avgX * tileSize;
-                    offsetY = -avgY * tileSize;
+
+            for (let b of blocks) {
+                if (b.portal) {
+                    portals.push({
+                        gx: b.gx,
+                        gy: b.gy,
+                        target: { x: b.portal.x, y: b.portal.y, z: b.portal.z },
+                        name: b.portal.name || null
+                    });
                 }
-            } else {
-                offsetX = 0;
-                offsetY = 0;
             }
+
+            // ✅ 存入快取，下次切換回來就不用再打 API
+            mapCache[currentZ] = { blocks, portals };
+
+            loadingEl.innerText = "載入圖片中...";
+            centerView(currentZ, centerOverride);
 
             preloadImages().then(() => {
                 loadingEl.style.display = "none";
@@ -345,14 +396,19 @@ function loadMap(zVal) {
         });
 }
 
-// 預載入圖片
+// 預載入圖片（只載入還沒下載過的圖）
 async function preloadImages() {
     const urls = new Set();
     for (let b of blocks) {
         try { if (b.oro1) urls.add(JSON.parse(b.oro1).img); } catch(e){}
         try { if (b.oro2) urls.add(JSON.parse(b.oro2).img); } catch(e){}
     }
-    const promises = [...urls].map(url => new Promise(res => {
+
+    // 過濾掉已經在 images 快取裡的網址
+    const missingUrls = [...urls].filter(url => !images[url]);
+    if (missingUrls.length === 0) return;
+
+    const promises = missingUrls.map(url => new Promise(res => {
         const img = new Image();
         img.src = url;
         img.onload = () => { images[url] = img; res(); };
@@ -360,14 +416,44 @@ async function preloadImages() {
     }));
     return Promise.all(promises);
 }
-
 // 繪圖
 function draw() {
-    ctx.setTransform(1, 0, 0, 1, 0, 0); 
-    ctx.clearRect(0, 0, canvas.width, canvas.height); 
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, canvas.width/2 + offsetX, canvas.height/2 + offsetY);
     for (let b of blocks) drawBlock(b);
+    for (let p of portals) drawPortalMarker(p);   // ← 新增
     drawPlayerMarker();
+}
+
+function drawPortalMarker(p) {
+    const gx = p.gx * tileSize;
+    const gy = p.gy * tileSize;
+
+    const halfWidth = canvas.width / (2 * scale);
+    const halfHeight = canvas.height / (2 * scale);
+    const viewCenterX = -(offsetX / scale);
+    const viewCenterY = -(offsetY / scale);
+
+    if (gx + tileSize < viewCenterX - halfWidth || gx > viewCenterX + halfWidth ||
+        gy + tileSize < viewCenterY - halfHeight || gy > viewCenterY + halfHeight) return;
+
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = "rgba(160, 32, 240, 0.65)";
+    ctx.beginPath();
+    ctx.arc(gx + tileSize/2, gy + tileSize/2, tileSize*0.42, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "white";
+    ctx.font = `${Math.max(10, tileSize*0.4)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("🌀", gx + tileSize/2, gy + tileSize/2);
+    ctx.restore();
 }
 
 function drawBlock(b) {
@@ -404,9 +490,8 @@ function drawLayer(oro, gx, gy) {
 // 標示玩家本人目前所在位置（只在玩家目前身處的那張地圖上畫出來）
 function drawPlayerMarker() {
     if (!hasPlayerPos) return;
+	if (currentZ !== phpPlayerZ) return;
 
-    const currentZ = Number(document.getElementById("mapSelect").value);
-    if (currentZ !== phpPlayerZ) return; // 玩家不在這張地圖上，就不畫
 
     const screenX = phpPlayerX * tileSize;
     const screenY = phpPlayerY * tileSize;
@@ -434,6 +519,8 @@ function drawPlayerMarker() {
 // --------------------------------------------------------
 // 滑鼠/觸控拖曳
 // --------------------------------------------------------
+let dragStartRawX = 0, dragStartRawY = 0, dragMoved = false;
+
 function handleStart(e) {
     let clientX, clientY;
     if (e.type.startsWith('touch')) {
@@ -449,6 +536,9 @@ function handleStart(e) {
         document.addEventListener("mouseup", handleEnd);
     }
     isDragging = true;
+    dragStartRawX = clientX;
+    dragStartRawY = clientY;
+    dragMoved = false;
     startX = clientX - offsetX;
     startY = clientY - offsetY;
     canvas.style.cursor = "grabbing";
@@ -466,17 +556,74 @@ function handleMove(e) {
         clientX = e.clientX;
         clientY = e.clientY;
     }
+
+    if (Math.abs(clientX - dragStartRawX) > 5 || Math.abs(clientY - dragStartRawY) > 5) {
+        dragMoved = true;
+    }
+
     offsetX = clientX - startX;
     offsetY = clientY - startY;
     draw();
 }
 
 function handleEnd(e) {
-    if (isDragging) { isDragging = false; canvas.style.cursor = "grab"; }
+    let endClientX, endClientY;
+    if (e.type === 'touchend' || e.type === 'touchcancel') {
+        if (e.changedTouches && e.changedTouches.length > 0) {
+            endClientX = e.changedTouches[0].clientX;
+            endClientY = e.changedTouches[0].clientY;
+        }
+    } else {
+        endClientX = e.clientX;
+        endClientY = e.clientY;
+    }
+
+    if (isDragging) {
+        isDragging = false;
+        canvas.style.cursor = "grab";
+        if (!dragMoved && endClientX !== undefined) {
+            handleCanvasClick(endClientX, endClientY);
+        }
+    }
+
     if (e.type === 'mouseup') {
         document.removeEventListener("mousemove", handleMove);
         document.removeEventListener("mouseup", handleEnd);
     }
+}
+
+function handleCanvasClick(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = clientX - rect.left;
+    const mouseY = clientY - rect.top;
+    const worldX = (mouseX - canvas.width/2 - offsetX) / scale;
+    const worldY = (mouseY - canvas.height/2 - offsetY) / scale;
+    const gx = Math.floor(worldX / tileSize);
+    const gy = Math.floor(worldY / tileSize);
+
+    const portal = portals.find(p => p.gx === gx && p.gy === gy);
+    if (portal) jumpToPortal(portal);
+}
+
+function jumpToPortal(portal) {
+    const targetZ = portal.target.z;
+    const mapSelect = document.getElementById("mapSelect");
+
+    let exists = false;
+    for (let opt of mapSelect.options) {
+        if (Number(opt.value) === targetZ) { exists = true; break; }
+    }
+    if (!exists) {
+        const opt = document.createElement("option");
+        opt.value = targetZ;
+        opt.textContent = portal.name
+            ? portal.name
+            : (targetZ === 0 ? "主世界" : `次元之門目的地 (z=${targetZ})`);
+        mapSelect.appendChild(opt);
+    }
+    mapSelect.value = targetZ;
+
+    loadMap(targetZ, { x: portal.target.x, y: portal.target.y });
 }
 
 canvas.addEventListener("mousedown", handleStart);
@@ -507,11 +654,20 @@ canvas.addEventListener("mousemove", e => {
     const rect = canvas.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-    const worldX = (mouseX - canvas.width/2 - offsetX)/scale;
-    const worldY = (mouseY - canvas.height/2 - offsetY)/scale;
+    const worldX = (mouseX - canvas.width/2 - offsetX) / scale;
+    const worldY = (mouseY - canvas.height/2 - offsetY) / scale;
     const gx = Math.floor(worldX / tileSize);
     const gy = Math.floor(worldY / tileSize);
-    hoverInfo.innerText = `x: ${gx}, y: ${gy}`;
+
+    const portal = portals.find(p => p.gx === gx && p.gy === gy);
+    if (portal && !isDragging) {
+        const destName = portal.name || (portal.target.z === 0 ? "主世界" : `z=${portal.target.z}`);
+        hoverInfo.innerText = `x: ${gx}, y: ${gy}　🌀 次元之門 → ${destName}`;
+        canvas.style.cursor = "pointer";
+    } else {
+        hoverInfo.innerText = `x: ${gx}, y: ${gy}`;
+        if (!isDragging) canvas.style.cursor = "grab";
+    }
 });
 
 // 監聽地圖切換
@@ -538,8 +694,8 @@ if (backToMeBtn) {
             loadMap(phpPlayerZ);
         } else {
             // 已經在同一張地圖上，直接置中就好，不用重新打 API
-            offsetX = -phpPlayerX * tileSize;
-            offsetY = -phpPlayerY * tileSize;
+			offsetX = -(phpPlayerX + 0.5) * tileSize * scale;
+			offsetY = -(phpPlayerY + 0.5) * tileSize * scale;
             draw();
         }
     });
