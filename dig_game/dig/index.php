@@ -409,10 +409,10 @@ require("db.php");
   // 載入腳本
   const scripts = [
     "../game/socket.io/socket.io.js",
-    "func.js?v="+ Date.now(),
+    "func.js",
     "func_draw.js?v="+ Date.now(),
     "game.js?v="+ Date.now(),
-    "func_player.js",
+    "func_player.js?v="+ Date.now(),
     "func_chat.js",
     "func_monster.js",
     "func_npc.js",

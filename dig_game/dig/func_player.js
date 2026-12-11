@@ -122,7 +122,25 @@ socket.on("position_update", ({
 
 
 
+// 收到好友邀請：即時跳通知 + 重新整理請求清單（不用重整網頁！）
+socket.on("friend_request_received", ({ fromUserId, fromName }) => {
+  showPopupMessage(`📨 ${fromName} 向你發送了好友邀請！`, { type: "info", duration: 3000 });
+  loadFriendRequests(); // 現有函式，重新抓一次好友請求列表
+});
 
+// 對方回應了你的邀請
+socket.on("friend_request_result", ({ fromName, status }) => {
+  const msg = status === "accept"
+    ? `✅ ${fromName} 接受了你的好友邀請！`
+    : `❌ ${fromName} 拒絕了你的好友邀請`;
+  showPopupMessage(msg, { type: status === "accept" ? "success" : "warning", duration: 3000 });
+  loadFriendList(); // 現有函式，重新抓好友清單（接受時對方會出現在清單裡）
+});
+
+// 對方刪除了你
+socket.on("friend_removed", () => {
+  loadFriendList();
+});
 
 
 
@@ -482,6 +500,7 @@ async function loadFriendList() {
 }
 
 // 新增好友
+
 addFriendBtn.addEventListener('click', async () => {
   const friendId = parseInt(addFriendInput.value);
   if (!friendId) return alert('請輸入有效好友ID');
@@ -493,6 +512,9 @@ addFriendBtn.addEventListener('click', async () => {
   if (data.success) {
     alert('好友請求已發送');
     addFriendInput.value = '';
+
+    // 🔴 新增：即時通知對方
+    socket.emit("friend_request_sent", { toUserId: friendId });
   } else {
     alert(data.error || '發送失敗');
   }
@@ -513,6 +535,10 @@ async function removeFriend(friendId) {
         if (data.success) {
             alert('好友已刪除');
             loadFriendList(); // 重新載入好友列表
+
+            // 🔴 新增：即時通知對方
+            socket.emit("friend_removed_notify", { toUserId: parseInt(friendId) });
+
         } else if (data.error) {
             alert('錯誤: ' + data.error);
         }
@@ -528,8 +554,8 @@ function loadFriendRequests() {
     .then(res => res.json())
     .then(data => {
         const list = document.getElementById("requestList");
-        list.innerHTML = ""; // 清空
-        if(data.length === 0){
+        list.innerHTML = "";
+        if (data.length === 0) {
             list.innerHTML = "<li>沒有好友請求</li>";
             return;
         }
@@ -537,15 +563,15 @@ function loadFriendRequests() {
             const li = document.createElement("li");
             li.innerHTML = `
                 ${req.friend_name} 
-                <button onclick="handleRequest(${req.id}, 'accept')">接受</button>
-                <button onclick="handleRequest(${req.id}, 'reject')">拒絕</button>
+                <button onclick="handleRequest(${req.id}, '${req.friend_id}', 'accept')">接受</button>
+                <button onclick="handleRequest(${req.id}, '${req.friend_id}', 'reject')">拒絕</button>
             `;
             list.appendChild(li);
         });
     });
 }
 
-function handleRequest(requestId, action){
+function handleRequest(requestId, requesterId, action){
     fetch("friend.php", {
         method: "POST",
         headers: {"Content-Type":"application/x-www-form-urlencoded"},
@@ -554,8 +580,11 @@ function handleRequest(requestId, action){
     .then(res => res.json())
     .then(data => {
         if(data.success){
-			loadFriendList();
-            loadFriendRequests(); // 重新載入
+            loadFriendList();
+            loadFriendRequests();
+
+            // 🔴 新增：即時通知發起請求的那個人
+            socket.emit("friend_request_responded", { toUserId: parseInt(requesterId), status: action });
         } else {
             alert(data.error || "處理失敗");
         }
