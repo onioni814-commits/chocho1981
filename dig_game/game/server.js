@@ -1511,7 +1511,35 @@ async function handleMonsterDrops(monster, userId) {
 
 gameNamespace.on('connection', (socket) => {
 
+	// ==========================================
+	// 🗺️ 地圖檢視器專用：輕量驗證 + 查詢即時座標
+	// 不會觸發登入互踢、不建立玩家物件，可與主遊戲連線並存
+	// ==========================================
+	socket.on("viewer_auth", async ({ token }) => {
+		const uid = await verifyToken(token);
+		if (!uid) {
+			socket.emit("viewer_auth_failed");
+			return;
+		}
+		socket.viewerUserId = uid;
+		socket.emit("viewer_auth_success");
+	});
 
+	socket.on("viewer_get_position", () => {
+		const uid = socket.viewerUserId;
+		if (!uid) return;
+		const p = players[uid];
+		if (!p) {
+			socket.emit("viewer_position", { success: false });
+			return;
+		}
+		socket.emit("viewer_position", {
+			success: true,
+			x: p.x,
+			y: p.y,
+			z: p.z ?? 0
+		});
+	});
 	// ==========================================
 	// 👫 好友系統即時通知
 	// ==========================================
