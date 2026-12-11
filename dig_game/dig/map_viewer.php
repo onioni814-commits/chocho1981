@@ -4,21 +4,26 @@ require_once("db.php");
 // 1. 初始化變數
 $playerX = 0;
 $playerY = 0;
+$playerZ = 0;
 $hasPlayerPos = false; // 標記是否有找到玩家座標
 
-// 2. 取得登入玩家的座標 (用於主地圖定位)
+// 2. 取得登入玩家的座標（含 z，才能正確判斷玩家目前所在的是主世界還是哪個小世界）
 if (isset($_SESSION['n_login'])) {
     $userId = (int)$_SESSION['n_login'];
-    $res = $mysqli->query("SELECT x, y FROM mined_player_position WHERE user_id = $userId LIMIT 1");
-    if ($res && $row = $res->fetch_assoc()) {
+    $stmt = $mysqli->prepare("SELECT x, y, z FROM mined_player_position WHERE user_id = ? LIMIT 1");
+    $stmt->bind_param("i", $userId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    if ($row = $res->fetch_assoc()) {
         $playerX = (int)$row['x'];
         $playerY = (int)$row['y'];
+        $playerZ = (int)($row['z'] ?? 0);
         $hasPlayerPos = true;
     }
+    $stmt->close();
 }
 
 // 3. [雙重邏輯] 取得所有額外地圖
-// 3. [雙重邏輯修正版] 取得所有額外地圖
 $maps = [];
 
 $mapRes = $mysqli->query("
@@ -113,20 +118,22 @@ if ($res) {
     }
 }
 
-// 5. [修改] API: 取得地圖資料 (支援 z 參數)
+// 5. API: 取得地圖資料 (支援 z 參數，改用 prepared statement)
 if (isset($_GET['action']) && $_GET['action'] === 'get_map_data') {
     header("Content-Type: application/json; charset=utf-8");
 
     // 接收 z 參數，預設為 0
     $targetZ = isset($_GET['z']) ? (int)$_GET['z'] : 0;
 
-    // 使用 int 強制轉型確保安全
-    $result = $mysqli->query("SELECT x, y, oro1, oro2, user_id FROM mined_blocks WHERE z={$targetZ}");
+    $stmt = $mysqli->prepare("SELECT x, y, oro1, oro2, user_id FROM mined_blocks WHERE z = ?");
+    $stmt->bind_param("i", $targetZ);
 
-    if (!$result) {
+    if (!$stmt->execute()) {
         echo json_encode(["error" => "Database query failed: " . $mysqli->error]);
         exit;
     }
+
+    $result = $stmt->get_result();
 
     $blocks = [];
     while ($row = $result->fetch_assoc()) {
@@ -138,6 +145,7 @@ if (isset($_GET['action']) && $_GET['action'] === 'get_map_data') {
             'user_id' => (int)$row['user_id']
         ];
     }
+    $stmt->close();
 
     echo json_encode($blocks);
     exit;
@@ -200,6 +208,17 @@ select {
     padding: 4px;
     border-radius: 4px;
 }
+#backToMeBtn {
+    background: #444;
+    color: white;
+    border: 1px solid #666;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+#backToMeBtn:hover {
+    background: #555;
+}
 </style>
 </head>
 <body>
@@ -231,6 +250,10 @@ select {
             <?php endforeach; ?>
         </select>
     </div>
+
+    <?php if ($hasPlayerPos): ?>
+    <button id="backToMeBtn">📍 回到我的位置</button>
+    <?php endif; ?>
 </div>
 
 <canvas id="canvas" width="1200" height="800"></canvas>
@@ -250,9 +273,10 @@ let isDragging = false;
 let startX, startY;
 let highlightUserId = null;
 
-// PHP 傳來的玩家座標資料
+// PHP 傳來的玩家座標資料（含 z，才能正確判斷玩家目前身處哪個世界）
 const phpPlayerX = <?= $playerX ?>;
 const phpPlayerY = <?= $playerY ?>;
+const phpPlayerZ = <?= $playerZ ?>;
 const hasPlayerPos = <?= $hasPlayerPos ? 'true' : 'false' ?>;
 
 // 調整 Canvas 大小
@@ -264,7 +288,7 @@ function resizeCanvas() {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 
-// [修改] 載入地圖函式 (支援切換 Z 軸)
+// 載入地圖函式 (支援切換 Z 軸)
 function loadMap(zVal) {
     const loadingEl = document.getElementById("loading");
     loadingEl.style.display = "block";
@@ -283,9 +307,9 @@ function loadMap(zVal) {
             
             if (blocks.length > 0) {
                 // 定位邏輯：
-                // 1. 如果是主世界 (z=0) 且玩家有登入，就定位到玩家位置
-                // 2. 否則 (小世界或沒登入)，定位到該地圖的中心點
-                if (zVal == 0 && hasPlayerPos) {
+                // 1. 如果玩家目前「本人就在」這張地圖（z 相符），就定位到玩家位置
+                // 2. 否則，定位到該地圖的中心點
+                if (hasPlayerPos && Number(zVal) === phpPlayerZ) {
                     offsetX = -phpPlayerX * tileSize;
                     offsetY = -phpPlayerY * tileSize;
                 } else {
@@ -339,6 +363,7 @@ function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height); 
     ctx.setTransform(scale, 0, 0, scale, canvas.width/2 + offsetX, canvas.height/2 + offsetY);
     for (let b of blocks) drawBlock(b);
+    drawPlayerMarker();
 }
 
 function drawBlock(b) {
@@ -370,6 +395,36 @@ function drawLayer(oro, gx, gy) {
         if (!img) return;
         ctx.drawImage(img, o.tileX*tileSize, o.tileY*tileSize, tileSize, tileSize, gx, gy, tileSize, tileSize);
     } catch(e){}
+}
+
+// 標示玩家本人目前所在位置（只在玩家目前身處的那張地圖上畫出來）
+function drawPlayerMarker() {
+    if (!hasPlayerPos) return;
+
+    const currentZ = Number(document.getElementById("mapSelect").value);
+    if (currentZ !== phpPlayerZ) return; // 玩家不在這張地圖上，就不畫
+
+    const screenX = phpPlayerX * tileSize;
+    const screenY = phpPlayerY * tileSize;
+
+    ctx.save();
+
+    // 外圈淡淡的光暈，方便在格子堆裡一眼看到
+    ctx.beginPath();
+    ctx.arc(screenX + tileSize / 2, screenY + tileSize / 2, tileSize * 0.6, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 0, 0, 0.25)";
+    ctx.fill();
+
+    // 實心紅點代表玩家
+    ctx.beginPath();
+    ctx.arc(screenX + tileSize / 2, screenY + tileSize / 2, tileSize * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = "red";
+    ctx.fill();
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
 }
 
 // --------------------------------------------------------
@@ -455,7 +510,7 @@ canvas.addEventListener("mousemove", e => {
     hoverInfo.innerText = `x: ${gx}, y: ${gy}`;
 });
 
-// [新增] 監聽地圖切換
+// 監聽地圖切換
 document.getElementById("mapSelect").addEventListener("change", e => {
     const z = e.target.value;
     loadMap(z);
@@ -468,7 +523,25 @@ document.getElementById("userSelect").addEventListener("change", e => {
     draw();
 });
 
-// [修改] 初始執行：載入預設地圖 (z=0)
+// 「回到我的位置」按鈕：切到玩家目前所在的那張地圖並置中
+const backToMeBtn = document.getElementById("backToMeBtn");
+if (backToMeBtn) {
+    backToMeBtn.addEventListener("click", () => {
+        if (!hasPlayerPos) return;
+        const mapSelect = document.getElementById("mapSelect");
+        if (mapSelect.value != phpPlayerZ) {
+            mapSelect.value = phpPlayerZ;
+            loadMap(phpPlayerZ);
+        } else {
+            // 已經在同一張地圖上，直接置中就好，不用重新打 API
+            offsetX = -phpPlayerX * tileSize;
+            offsetY = -phpPlayerY * tileSize;
+            draw();
+        }
+    });
+}
+
+// 初始執行：載入預設地圖 (z=0)
 loadMap(0);
 </script>
 </body>
