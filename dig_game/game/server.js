@@ -1510,7 +1510,55 @@ async function handleMonsterDrops(monster, userId) {
 
 
 gameNamespace.on('connection', (socket) => {
-	//  console.log('使用者已連線:', socket.id);
+
+
+	// ==========================================
+	// 👫 好友系統即時通知
+	// ==========================================
+
+	// A. 發送好友邀請後通知對方
+	socket.on("friend_request_sent", ({ toUserId }) => {
+	  const fromUserId = socket.userId;
+	  if (!fromUserId || !toUserId) return;
+
+	  const fromName = players[fromUserId]?.name || socket.name || `玩家#${fromUserId}`;
+
+	  const targetSocket = userSockets.get(toUserId) || userSockets.get(Number(toUserId)) || userSockets.get(String(toUserId));
+	  if (targetSocket) {
+		targetSocket.emit("friend_request_received", {
+		  fromUserId,
+		  fromName
+		});
+	  }
+	});
+
+	// B. 接受/拒絕好友邀請後通知對方（讓發起人也即時更新好友清單）
+	socket.on("friend_request_responded", ({ toUserId, status }) => {
+	  const fromUserId = socket.userId;
+	  if (!fromUserId || !toUserId) return;
+
+	  const fromName = players[fromUserId]?.name || socket.name || `玩家#${fromUserId}`;
+
+	  const targetSocket = userSockets.get(toUserId) || userSockets.get(Number(toUserId)) || userSockets.get(String(toUserId));
+	  if (targetSocket) {
+		targetSocket.emit("friend_request_result", {
+		  fromUserId,
+		  fromName,
+		  status // 'accept' or 'reject'
+		});
+	  }
+	});
+
+	// C. 刪除好友也順便通知對方，讓雙方清單同步
+	socket.on("friend_removed_notify", ({ toUserId }) => {
+	  const fromUserId = socket.userId;
+	  if (!fromUserId || !toUserId) return;
+
+	  const targetSocket = userSockets.get(toUserId) || userSockets.get(Number(toUserId)) || userSockets.get(String(toUserId));
+	  if (targetSocket) {
+		targetSocket.emit("friend_removed", { fromUserId });
+	  }
+	});
 
 
 	socket.on("npc_update", (npc) => {
