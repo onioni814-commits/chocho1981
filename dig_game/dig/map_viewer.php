@@ -258,7 +258,10 @@ select {
 
 <canvas id="canvas" width="1200" height="800"></canvas>
 
+<script src="../game/socket.io/socket.io.js"></script>
 <script>
+const authToken = <?= json_encode($_SESSION['token'] ?? null) ?>;
+
 const tileSize = 48;
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
@@ -274,10 +277,11 @@ let startX, startY;
 let highlightUserId = null;
 
 // PHP 傳來的玩家座標資料（含 z，才能正確判斷玩家目前身處哪個世界）
-const phpPlayerX = <?= $playerX ?>;
-const phpPlayerY = <?= $playerY ?>;
-const phpPlayerZ = <?= $playerZ ?>;
-const hasPlayerPos = <?= $hasPlayerPos ? 'true' : 'false' ?>;
+// 這裡只是「頁面載入當下」資料庫裡的座標，之後會被 Socket.IO 即時座標覆蓋更新
+let phpPlayerX = <?= $playerX ?>;
+let phpPlayerY = <?= $playerY ?>;
+let phpPlayerZ = <?= $playerZ ?>;
+let hasPlayerPos = <?= $hasPlayerPos ? 'true' : 'false' ?>;
 
 // 調整 Canvas 大小
 function resizeCanvas() {
@@ -541,8 +545,56 @@ if (backToMeBtn) {
     });
 }
 
+// --------------------------------------------------------
+// 🔴 即時追蹤玩家座標 (不經過資料庫，直接問遊戲伺服器要目前記憶體裡的座標)
+// 使用獨立的 viewer_auth / viewer_get_position 事件，
+// 不會跟正在遊玩中的那個遊戲連線互踢。
+// --------------------------------------------------------
+function initLiveTracking() {
+    if (typeof io === "undefined") {
+        console.warn("Socket.IO 尚未載入，無法即時追蹤位置");
+        return;
+    }
+    if (!authToken) {
+        console.warn("沒有登入 token，無法即時追蹤位置");
+        return;
+    }
+
+    const liveSocket = io("https://chiucho.com/game");
+
+    liveSocket.on("connect", () => {
+        liveSocket.emit("viewer_auth", { token: authToken });
+    });
+
+    liveSocket.on("viewer_auth_success", () => {
+        // 連線成功後立刻查一次，之後每 1.5 秒查一次
+        liveSocket.emit("viewer_get_position");
+        setInterval(() => {
+            liveSocket.emit("viewer_get_position");
+        }, 1500);
+    });
+
+    liveSocket.on("viewer_auth_failed", () => {
+        console.warn("地圖檢視器：驗證失敗，無法即時追蹤位置");
+    });
+
+    liveSocket.on("viewer_position", (data) => {
+        if (!data || !data.success) return; // 可能玩家剛好離線，忽略即可
+
+        const changed = (data.x !== phpPlayerX || data.y !== phpPlayerY || data.z !== phpPlayerZ);
+        phpPlayerX = data.x;
+        phpPlayerY = data.y;
+        phpPlayerZ = data.z;
+        hasPlayerPos = true;
+
+        // 只有真的變了才重畫，避免無意義的重繪
+        if (changed) draw();
+    });
+}
+
 // 初始執行：載入預設地圖 (z=0)
 loadMap(0);
+initLiveTracking();
 </script>
 </body>
 </html>
