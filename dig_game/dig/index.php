@@ -417,7 +417,7 @@ require("db.php");
     "func_monster.js?v="+ Date.now(),
     "func_npc.js?v="+ Date.now(),
     "func_land.js?v="+ Date.now(),
-    "func_item.js"
+    "func_item.js?v="+ Date.now()
   ];
 
   // ===== 進度條 =====

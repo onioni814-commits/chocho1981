@@ -358,6 +358,8 @@ function refreshInventory() {
               if (eff.def) effectLines.push(`防禦力 +${eff.def}`);
               if (eff.hp)  effectLines.push(`使用後回復 ${eff.hp} HP`);
               
+			  if (eff.heal) effectLines.push(`施放後治癒 150~${eff.heal} HP`);
+			  
               if (eff.maxhp) {
                 let maxhp = parseInt(eff.maxhp);
                 let bonusAtk = 0;

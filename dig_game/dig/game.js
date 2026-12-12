@@ -1705,23 +1705,43 @@ canvas.addEventListener("click", async (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    // 🛑 1. 防呆：如果技能還在冷卻中，直接擋下這次點擊
     if (isOnCooldown) {
       console.log("魔法冷卻中！請等 1 秒！");
-      // 可以在這裡加個 UI 提示： appendMessage("技能冷卻中...");
       return; 
     }
 
-    // 🟢 2. 立刻進入冷卻狀態 (鎖住，不讓玩家連發)
     isOnCooldown = true;
-    
-    // ⏳ 3. 設定 1 秒 (1000 毫秒) 後自動解除冷卻
-    setTimeout(() => {
-      isOnCooldown = false; // 1 秒後解鎖，又可以放下一發了！
-    }, 1000); 
+    setTimeout(() => { isOnCooldown = false; }, 1000); 
 
-    // 👉 ⚡ 4. 瞬間發射！ (直接呼叫 castMagic，不延遲！)
+    const spellEffect = modePayload?.default_effect || {};
+    const isHealSpell = !!spellEffect.heal;
+
     castMagic(player, gx, gy, gz, modePayload, (hitX, hitY, hitZ) => {
+
+      // ✨ 治癒系法術：找命中格上的玩家（含自己）
+      if (isHealSpell) {
+        let targetId = null;
+
+        if (Math.floor(player.x) === hitX && Math.floor(player.y) === hitY && (player.z ?? 0) === hitZ) {
+          targetId = userId; // 命中自己
+        } else {
+          for (const [uid, p] of Object.entries(players)) {
+            if (Math.floor(p.x) === hitX && Math.floor(p.y) === hitY && (p.z ?? 0) === hitZ) {
+              targetId = uid;
+              break;
+            }
+          }
+        }
+
+        if (targetId) {
+          socket.emit("cast_heal", { targetId, spellItemId: modePayload.itemId });
+        } else {
+          showPopupMessage("⚠️ 這裡沒有可以治癒的對象", { type: "warning" });
+        }
+        return;
+      }
+
+      // ⚔️ 原本的攻擊魔法邏輯（打怪）
       for (const monster of Object.values(monsters)) {
         if (monster.x === hitX && monster.y === hitY && monster.z === hitZ) {
           socket.emit("attack_monster", { 
@@ -2659,7 +2679,7 @@ function updatePlayerAnimation() {
 
   function step(timestamp) {
     if (!running) return;
-    if (timestamp - lastDrawTime > 60) { // 約 30 FPS
+    if (timestamp - lastDrawTime > 30) { // 約 30 FPS
       drawMap();
       updatePlayerAnimation();
       lastDrawTime = timestamp;
