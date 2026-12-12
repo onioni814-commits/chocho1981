@@ -117,7 +117,7 @@ socket.on("position_update", ({
   }
 
   // 刷新畫面
-  if (typeof drawMap === "function") drawMap();
+  if (typeof scheduleDrawMap === "function") scheduleDrawMap();
 });
 
 
@@ -210,8 +210,7 @@ socket.on("player_damage", ({ userId, x, y, z, damage }) => {
     z: p.z             // 事件層，避免之後跨層誤顯示
   });
 
-  // 重畫（你的 drawMap 已支援可不帶參數時取 player.z）
-  drawMap();
+  scheduleDrawMap();
 });
 
 
@@ -250,7 +249,7 @@ socket.on("player_hp_update", ({ userId, hp, maxHp, gx, gy, gz, isDamage }) => {
     triggerHitEffect(gx, gy, gz, "monster");
   }
 
-  drawMap();
+  scheduleDrawMap();
 });
 
 
@@ -278,7 +277,7 @@ socket.on("player_hp_gain", ({ userId, amount, x, y, z }) => {
   }
 
   // 立刻重畫，讓泡泡顯示
-  drawMap();
+  scheduleDrawMap();
 });
 
 socket.on("player_mp_update", ({ userId, mp, maxMp, gx, gy, gz }) => {
@@ -312,7 +311,7 @@ socket.on("player_mp_update", ({ userId, mp, maxMp, gx, gy, gz }) => {
     }
   }
 
-  drawMap();
+  scheduleDrawMap();
 });
 
 
@@ -340,7 +339,7 @@ socket.on("player_mp_gain", ({ userId, amount, x, y, z }) => {
   }
 
   // 立刻重畫，讓魔力泡泡顯示
-  drawMap();
+  scheduleDrawMap();
 });
 
 socket.on("player_revive", ({ userId, x, y, z, hp, maxHp , name, icon, icon_num, facing, frame, reviveType}) => {
@@ -387,7 +386,7 @@ socket.on("player_revive", ({ userId, x, y, z, hp, maxHp , name, icon, icon_num,
     if (frame !== undefined) p.frame = frame;    
   }
 
-  drawMap(newZ);
+  scheduleDrawMap(newZ);
   loadBoardInfo();
 });
 

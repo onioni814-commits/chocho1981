@@ -1498,11 +1498,11 @@ function drawMap(currentZ) {
 
   // 把 FPS 畫在畫面左上角
 
-//  ctx.save();
-//  ctx.fillStyle = currentFps >= 50 ? "lime" : "red";
-//  ctx.font = "bold 20px Arial";
-//  ctx.fillText(`FPS: ${currentFps}`, 810, 30);
-//  ctx.restore();
+  ctx.save();
+  ctx.fillStyle = currentFps >= 50 ? "lime" : "red";
+  ctx.font = "bold 20px Arial";
+  ctx.fillText(`FPS: ${currentFps}`, 810, 30);
+  ctx.restore();
 
   
 }

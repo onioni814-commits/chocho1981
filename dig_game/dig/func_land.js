@@ -102,7 +102,7 @@ function cancelMode(announce = true) {
   modePayload = null;      
   buildBrush = null;       
   canvas.classList.remove("placing-cursor");
-  if (typeof drawMap === "function") drawMap();
+  if (typeof scheduleDrawMap === "function") scheduleDrawMap();
 }
 
 // 世界地圖
@@ -339,7 +339,7 @@ async function buildTileAt(x, y, z, brush) {
     // =============================
     // 重繪地圖
     // =============================
-    if (typeof drawMap === "function") drawMap();
+    if (typeof scheduleDrawMap === "function") scheduleDrawMap();
 
     // =============================
     // 廣播給其他玩家
@@ -400,7 +400,7 @@ socket.on("tile_built", (data) => {
   // ===========================
   // 最後重繪地圖
   // ===========================
-  drawMap();
+  scheduleDrawMap();
 });
 
 async function reclaimAllAt(x, y, z) {
@@ -442,7 +442,7 @@ async function reclaimAllAt(x, y, z) {
     const el = document.getElementById(id); if (el) el.style.display = "none";
   });
 
-  if (typeof drawMap === "function") drawMap();
+  if (typeof scheduleDrawMap === "function") scheduleDrawMap();
   socket.emit("block_item_updated", { x, y, z, put_item: {} });
 
   if (typeof refreshInventory === "function") refreshInventory();
@@ -600,7 +600,7 @@ async function placeItemAt(x, y, z, payload) {
         if (builtTiles.get(key)) builtTiles.get(key).level1 = digRes.oro1;
 
         // 5. 執行重繪
-        drawMap();
+        scheduleDrawMap();
         loadBoardInfo();
 
         // 6. 廣播事件 (除了 dug 之外，連同 bought 跟 tile_built 一起廣播)
@@ -739,7 +739,7 @@ async function afterPlaceSuccess({ item_id, name }, target, simpleNameMap = {}) 
     blocks.set(key, block);
 
     // 3. 重畫地圖
-    if (typeof drawMap === "function") drawMap();
+    if (typeof scheduleDrawMap === "function") scheduleDrawMap();
 
     // 4. 🔥 呼叫 updateSoulInfo
     // 去抓最新數據、更新 soulInfo 顯示、判斷並顯示召喚按鈕

@@ -28,23 +28,16 @@ socket.on("npc_updated", (npc) => {
 
 socket.on("npc_removed_broadcast", ({ id }) => {
   npcs = npcs.filter(n => n.id !== id);
-  drawMap();
+  scheduleDrawMap();
 });
 
 // 監聽 NPC 離開/消失事件 (針對陣列結構修正)
 socket.on("npc_left", ({ id }) => {
-  // 1. 在陣列中找到這隻 NPC 的索引位置 (index)
-  // 注意：這裡使用 loose equality (==) 以防 id 一個是字串一個是數字
-  const index = npcs.findIndex(n => n.id == id);
 
+  const index = npcs.findIndex(n => n.id == id);
   if (index !== -1) {
-    // 2. 使用 splice 從陣列中徹底移除它
     npcs.splice(index, 1);
-    
-    console.log(`🗑️ NPC ${id} 已從陣列移除`); 
-    
-    // 3. 觸發重繪
-    drawMap(); 
+    scheduleDrawMap();
   }
 });
 
@@ -129,7 +122,7 @@ setInterval(() => {
       npc.animStep = 0;
     }
   }
-  drawMap();
+
 }, 200);  // 播放速度
 
 function preloadNPCImages(npcs) {
@@ -967,7 +960,7 @@ function saveNpcShop(npcId) {
         socket.emit("npc_update", updatedNpc);
         showPopupMessage(message);
         closeModal();
-        drawMap();
+        scheduleDrawMap();
       } else {
         alert("❌ 儲存失敗: " + data.message);
       }
@@ -1636,7 +1629,7 @@ function saveNpcForge(npcId) {
           npcs[idx] = updatedNpc;
         } else npcs.push(updatedNpc);
         socket.emit("npc_update", updatedNpc);
-        drawMap();
+        scheduleDrawMap();
         closeModal();
       } else alert("❌ 儲存失敗：" + data.message);
     });
@@ -2045,7 +2038,7 @@ function saveNpcEnhance(npcId) {
         showPopupMessage("✅ 強化師資料已儲存");
 		refreshInventory();
         closeModal();
-        drawMap();
+        scheduleDrawMap();
       } else {
         alert("❌ 儲存失敗: " + data.message);
       }

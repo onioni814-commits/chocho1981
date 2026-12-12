@@ -162,7 +162,7 @@ socket.on("monster_update", ({ id, x, y, z, hp }) => {
   monsters[id].y = y;
   monsters[id].z = Number.isFinite(z) ? z : (monsters[id].z ?? 0);
   monsters[id].hp = hp;
-  drawMap();
+  scheduleDrawMap();
 });
 
 

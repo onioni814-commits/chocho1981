@@ -148,7 +148,7 @@ socket.on("potion_anim", ({ anim, x, y, z = 0 }) => { // ✅ 多支援 z 軸
 socket.on("block_dug_broadcast", ({ x, y, z = 0 }) => {
   const key = `${x},${y},${z}`;
   world[key] = 0;  // ✅ 支援 z 軸的世界地圖結構
-  drawMap();       // 重繪地圖
+  scheduleDrawMap();       // 重繪地圖
 });
 
 
@@ -177,7 +177,7 @@ socket.on("block_bought", ({ x, y, z = 0, user_id, oro1 }) => {
   if (user_id === userId) {
     ownedBlocks.add(key);
   }
-  drawMap();
+  scheduleDrawMap();
 });
 
 
@@ -188,7 +188,7 @@ socket.on("block_sold", ({ x, y, z = 0 }) => {
   builtTiles.delete(key);         // 建築
   allOwnedBlocks.delete(key);     // 所有人的擁有標記
   world[key] = 1;
-  drawMap();
+  scheduleDrawMap();
 });
 
 
@@ -267,7 +267,7 @@ socket.on("block_item_synced", ({ x, y, z = 0, put_item, portal }) => {
     }
 
     // --- 重繪 ---
-    if (typeof drawMap === "function") drawMap();
+    if (typeof scheduleDrawMap === "function") scheduleDrawMap();
 
   } catch (e) {
     console.error("[block_item_synced] 處理失敗：", e);
@@ -445,7 +445,7 @@ function createNpc(x, y, z, type) {
       }
 
       // 4. 重繪地圖（只會影響當前 z）
-      drawMap();
+      scheduleDrawMap();
 
       // 5. 同步通知伺服器 block 資料更新
       socket.emit("block_item_updated", {
@@ -796,7 +796,7 @@ async function createSpawn(x, y, z = 0, soulCount = 0) {
     // ✅ 整格清掉動畫
     removeAnimationsAt(x, y, nz);
 
-    drawMap();
+    scheduleDrawMap();
     loadBoardInfo();
 
     const spawnBtn = document.getElementById("createSpawnBtn");
@@ -854,7 +854,7 @@ function updateBuiltTiles(data) {
     }
   });
 
-  drawMap(); // 更新剛載入的區域
+  scheduleDrawMap(); // 更新剛載入的區域
 }
 
 
@@ -881,7 +881,7 @@ function sellBlock(x, y, z = 0) {
 
       removeAnimationsAt(x, y, z);
 
-      drawMap();
+      scheduleDrawMap();
       loadBoardInfo();
       refreshInventory();
 
@@ -986,7 +986,7 @@ function buyBlock(x, y, z, opts = {}) {
         if (!builtTiles.has(key)) builtTiles.set(key, {});
         if (builtTiles.get(key)) builtTiles.get(key).level1 = result.oro1;
 
-        drawMap();
+        scheduleDrawMap();
         loadBoardInfo();
 
         socket.emit("block_bought", { x, y, z, user_id: userId });
@@ -1230,7 +1230,7 @@ function loadChunk(chunkX, chunkY, cz = 0) {
          }
       }
 
-      drawMap();
+      scheduleDrawMap();
       resolve({ tiles, owned });
     }
 
@@ -2659,7 +2659,7 @@ function updatePlayerAnimation() {
 
   function step(timestamp) {
     if (!running) return;
-    if (timestamp - lastDrawTime > 30) { // 約 30 FPS
+    if (timestamp - lastDrawTime > 60) { // 約 30 FPS
       drawMap();
       updatePlayerAnimation();
       lastDrawTime = timestamp;

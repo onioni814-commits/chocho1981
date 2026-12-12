@@ -414,8 +414,8 @@ require("db.php");
     "game.js?v="+ Date.now(),
     "func_player.js?v="+ Date.now(),
     "func_chat.js",
-    "func_monster.js",
-    "func_npc.js",
+    "func_monster.js?v="+ Date.now(),
+    "func_npc.js?v="+ Date.now(),
     "func_land.js?v="+ Date.now(),
     "func_item.js"
   ];
