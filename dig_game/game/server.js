@@ -1859,6 +1859,68 @@ gameNamespace.on('connection', (socket) => {
 			gameNamespace.to(magicChunkId).emit("cast_magic", verifiedData); 
 		});
 		
+		// 🔮 治癒魔法：對玩家（含自己）施放治癒效果
+		socket.on("cast_heal", ({ targetId, spellItemId }) => {
+			const casterId = socket.userId;
+			const caster = players[casterId];
+			if (!caster) return;
+
+			const spellData = gameItemData[spellItemId];
+			if (!spellData || spellData.type !== 'magic') return;
+
+			const effect = spellData.effect || {};
+			const healPower = parseInt(effect.heal || 0);
+			if (healPower <= 0) return; // 不是治癒系魔法
+
+			const target = players[targetId];
+			if (!target) return;
+
+			// 必須同樓層
+			if ((caster.z ?? 0) !== (target.z ?? 0)) return;
+
+			// 距離驗證（與施法射程一致，預設 5 格）
+			const magicRange = effect.range || 5;
+			const dist = Math.abs(caster.x - target.x) + Math.abs(caster.y - target.y);
+			if (dist > magicRange) {
+				socket.emit("popup", { message: "距離太遠，治癒失敗！" });
+				return;
+			}
+
+			const maxHp = target.stats?.max_hp || 100;
+			if (target.hp === undefined) target.hp = maxHp;
+
+			if (target.hp >= maxHp) {
+				socket.emit("popup", { message: `${target.name || "目標"} 的 HP 已滿！` });
+				return;
+			}
+
+			// 隨機治癒量：150 ~ healPower
+			const healAmount = Math.floor(Math.random() * (healPower - 150 + 1)) + 150;
+			const newHp = Math.min(target.hp + healAmount, maxHp);
+			const actualHeal = newHp - target.hp;
+			target.hp = newHp;
+
+			const chunkId = getChunkId(target.x, target.y, target.z ?? 0);
+
+			gameNamespace.to(chunkId).emit("player_hp_update", {
+				userId: targetId,
+				hp: target.hp,
+				maxHp: maxHp,
+				gx: target.x,
+				gy: target.y,
+				gz: target.z ?? 0
+			});
+
+			gameNamespace.to(chunkId).emit("player_hp_gain", {
+				userId: targetId,
+				amount: actualHeal,
+				x: target.x,
+				y: target.y,
+				z: target.z ?? 0
+			});
+		});		
+		
+		
 		// 前端要求所有玩家名字（排行榜 / 土地所有人顯示用）
 		handlePlayer(socket);
 		// === 接收來自前端的更新事件 (收回、放置) ===
