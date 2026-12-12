@@ -187,6 +187,7 @@ async function loadItemData() {
                 id: row.id,
                 name: row.name,
                 type: row.type,
+				placeable: row.placeable,
                 description: row.description,
                 effect: row.default_effect || {}, 
                 icon: row.icon || {},            
@@ -1681,7 +1682,7 @@ gameNamespace.on('connection', (socket) => {
     socket.on("get_all_item_names", async () => {	//取得道具資訊
         try {
             const [rows] = await db.query(`
-                SELECT id, name, type, rarity, stackable, icon, default_effect
+                SELECT id, name, type, placeable, rarity, stackable, icon, default_effect
                 FROM mined_item_name
             `);
 
@@ -1701,6 +1702,7 @@ gameNamespace.on('connection', (socket) => {
                     id: row.id,
                     name: row.name,
                     type: row.type,
+					placeable: row.placeable,
                     rarity: row.rarity,
                     stackable: row.stackable,
                     icon: icon_arr,
