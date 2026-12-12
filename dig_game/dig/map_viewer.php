@@ -278,6 +278,12 @@ select {
     <?php if ($hasPlayerPos): ?>
     <button id="backToMeBtn">📍 回到我的位置</button>
     <?php endif; ?>
+	<div>
+		<label style="cursor:pointer;">
+			<input type="checkbox" id="autoFollowCheckbox" checked>
+			自動跟隨（跨世界）
+		</label>
+	</div>	
 </div>
 
 <canvas id="canvas" width="1200" height="800"></canvas>
@@ -734,18 +740,47 @@ function initLiveTracking() {
         console.warn("地圖檢視器：驗證失敗，無法即時追蹤位置");
     });
 
-    liveSocket.on("viewer_position", (data) => {
-        if (!data || !data.success) return; // 可能玩家剛好離線，忽略即可
+	liveSocket.on("viewer_position", (data) => {
+		if (!data || !data.success) return; // 可能玩家剛好離線，忽略即可
 
-        const changed = (data.x !== phpPlayerX || data.y !== phpPlayerY || data.z !== phpPlayerZ);
-        phpPlayerX = data.x;
-        phpPlayerY = data.y;
-        phpPlayerZ = data.z;
-        hasPlayerPos = true;
+		const zChanged = (data.z !== phpPlayerZ);
+		const changed = (data.x !== phpPlayerX || data.y !== phpPlayerY || zChanged);
 
-        // 只有真的變了才重畫，避免無意義的重繪
-        if (changed) draw();
-    });
+		phpPlayerX = data.x;
+		phpPlayerY = data.y;
+		phpPlayerZ = data.z;
+		hasPlayerPos = true;
+
+		const autoFollowCb = document.getElementById("autoFollowCheckbox");
+		const autoFollow = autoFollowCb ? autoFollowCb.checked : true;
+
+		if (zChanged && autoFollow) {
+			followPlayerToZ(data.z, data.x, data.y);
+			return; // loadMap() 內部會自己呼叫 draw()
+		}
+
+		// 只有真的變了才重畫，避免無意義的重繪
+		if (changed) draw();
+	});
+
+	// 跟隨玩家切換到新的世界（z），若下拉選單裡沒有這個世界就先加一個選項
+	function followPlayerToZ(z, px, py) {
+		const mapSelect = document.getElementById("mapSelect");
+
+		let exists = false;
+		for (let opt of mapSelect.options) {
+			if (Number(opt.value) === z) { exists = true; break; }
+		}
+		if (!exists) {
+			const opt = document.createElement("option");
+			opt.value = z;
+			opt.textContent = (z === 0 ? "主世界" : `小世界 (z=${z})`);
+			mapSelect.appendChild(opt);
+		}
+
+		mapSelect.value = z;
+		loadMap(z, { x: px, y: py });
+	}
 }
 
 // 初始執行：載入預設地圖 (z=0)
