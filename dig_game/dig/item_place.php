@@ -89,6 +89,18 @@ try {
     exit;
   }
 
+	// 檢查該道具是否為可放置道具
+	$stmt = $mysqli->prepare("SELECT placeable FROM mined_item_name WHERE id = ? LIMIT 1");
+	$stmt->bind_param("i", $item_id);
+	$stmt->execute();
+	$chk = $stmt->get_result()->fetch_assoc();
+
+	if (!$chk || (int)$chk['placeable'] !== 1) {
+	  $mysqli->rollback();
+	  echo json_encode(["success" => false, "message" => "此道具不可放置"], JSON_UNESCAPED_UNICODE);
+	  exit;
+	}
+
   // 2) 通行檢查
   $oro2Json = $anyBlock['oro2'] ?? null;
   $oro1Json = $anyBlock['oro1'] ?? null;

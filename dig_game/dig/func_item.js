@@ -24,6 +24,7 @@ const tabMap = {
   magic: document.getElementById("inventoryMagic"),
   potion: document.getElementById("inventoryPotion"),
   put: document.getElementById("inventoryPut"),
+  crystal: document.getElementById("inventoryCrystal"),
   other: document.getElementById("inventoryOther"),
 };
 
@@ -184,12 +185,14 @@ function useHotkeyItem(item) {
       item_id,
       name: meta.name || `道具 ${item_id}`,
       type: meta.type || "unknown",
+	  placeable: meta.placeable || 0,
       default_effect: meta.default_effect || null,
       equipped: meta.equipped || 0
     };
   } else {
     item.name = item.name || itemNameMap[item.item_id]?.name || `道具 ${item.item_id}`;
     item.type = item.type || itemNameMap[item.item_id]?.type || "unknown";
+	item.placeable = item.placeable ?? itemNameMap[item.item_id]?.placeable ?? 0; 
   }
 
   // 確保 item_id 有效
@@ -216,7 +219,7 @@ function useHotkeyItem(item) {
 		  type: "scroll"
 	  });
 	}  
-  else if (item.type === "put") {
+  else if (item.placeable) {
     // 放置道具類型 → 直接觸發放置模式
     const placeBtn = createPlaceButton(item, dummyNextRight);
     placeBtn.onclick();
@@ -423,7 +426,7 @@ function refreshInventory() {
         // 生成按鈕
         if (item.default_effect?.hp) li.appendChild(createHpUseButton(item, nextRight));
         if (item.default_effect?.slot) li.appendChild(createEquipButton(item, nextRight));
-        if (item.type === "put") li.appendChild(createPlaceButton(item, nextRight));
+        if (item.placeable) li.appendChild(createPlaceButton(item, nextRight));
         if (item.type === "magic") li.appendChild(createMagicButton(item, nextRight));
 		if (item.item_id == 64) { 
 		   li.appendChild(createTeleportButton(item, nextRight));

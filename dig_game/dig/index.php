@@ -207,11 +207,12 @@ require("db.php");
   
   <div style="margin-bottom:10px; display: flex; justify-content: space-between; align-items: center;">
     <div>
-	  <button style="margin-right: 5px;" onclick="switchInventoryTab('equip')">裝備</button>
-	  <button style="margin-right: 5px;" onclick="switchInventoryTab('magic')">魔法</button>
-	  <button style="margin-right: 5px;" onclick="switchInventoryTab('potion')">藥水</button>
-	  <button style="margin-right: 5px;" onclick="switchInventoryTab('put')">放置</button>
-	  <button style="margin-right: 5px;" onclick="switchInventoryTab('other')">其他</button>
+	  <button onclick="switchInventoryTab('equip')">裝備</button>
+	  <button onclick="switchInventoryTab('magic')">魔法</button>
+	  <button onclick="switchInventoryTab('potion')">藥水</button>
+	  <button onclick="switchInventoryTab('crystal')">水晶</button>
+	  <button onclick="switchInventoryTab('put')">放置</button>
+	  <button onclick="switchInventoryTab('other')">其他</button>
     </div>
     
   </div>
@@ -219,6 +220,7 @@ require("db.php");
   <ul id="inventoryEquip" class="inventoryTab inventoryItems"></ul>
   <ul id="inventoryMagic" class="inventoryTab inventoryItems" style="display:none;"></ul>
   <ul id="inventoryPotion" class="inventoryTab inventoryItems" style="display:none;"></ul>
+  <ul id="inventoryCrystal" class="inventoryTab inventoryItems" style="display:none;"></ul>
   <ul id="inventoryPut" class="inventoryTab inventoryItems" style="display:none;"></ul>
   <ul id="inventoryOther" class="inventoryTab inventoryItems" style="display:none;"></ul>
 </div>
