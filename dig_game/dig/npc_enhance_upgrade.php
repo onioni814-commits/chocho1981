@@ -11,7 +11,7 @@ if (empty($_SESSION['n_login'])) {
 $user_id = $_SESSION['n_login'] ?? ($_POST['user_id'] ?? '');
 $npcId = intval($_POST['npc_id'] ?? 0);
 
-if (!$npcId || !$userId) {
+if (!$npcId || !$user_id) {
     echo json_encode(["success" => false, "message" => "缺少參數"]);
     exit;
 }
@@ -51,7 +51,7 @@ $upgradeAmount = 5;
 // 檢查玩家是否有足夠紅水晶
 $sql = "SELECT SUM(count) AS total FROM mined_item WHERE user_id = ? AND item_id = ?";
 $stmt = $mysqli->prepare($sql);
-$stmt->bind_param("ii", $userId, $upgradeItemId);
+$stmt->bind_param("ii", $user_id, $upgradeItemId);
 $stmt->execute();
 $row = $stmt->get_result()->fetch_assoc();
 $playerCrystals = intval($row['total'] ?? 0);
@@ -61,12 +61,17 @@ if ($playerCrystals < $upgradeAmount) {
     exit;
 }
 
+if ($npc['user_id'] != $user_id) {
+    echo json_encode(["success" => false, "message" => "你不是該強化師的擁有者"]);
+    exit;
+}
+
 // 扣除紅水晶
-function consumeItems($mysqli, $userId, $itemId, $amount) {
+function consumeItems($mysqli, $user_id, $itemId, $amount) {
     while ($amount > 0) {
         $sql = "SELECT id, count FROM mined_item WHERE user_id = ? AND item_id = ? ORDER BY count DESC LIMIT 1";
         $stmt = $mysqli->prepare($sql);
-        $stmt->bind_param("ii", $userId, $itemId);
+        $stmt->bind_param("ii", $user_id, $itemId);
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
         if (!$row) break;
@@ -84,7 +89,7 @@ function consumeItems($mysqli, $userId, $itemId, $amount) {
     }
 }
 
-consumeItems($mysqli, $userId, $upgradeItemId, $upgradeAmount);
+consumeItems($mysqli, $user_id, $upgradeItemId, $upgradeAmount);
 
 // 升級強化師的 maxlv (最高 10)
 $newMaxlv = min($maxlv + 1, 10);

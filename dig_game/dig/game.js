@@ -1459,7 +1459,6 @@ function handleMovementOrAttack(e) {
   );
   if (monster) {
     socket.emit("attack_monster", { userId, monsterId: monster.id, z: nz });
-    triggerHitEffect(nx, ny, nz);
     return true;
   }
 

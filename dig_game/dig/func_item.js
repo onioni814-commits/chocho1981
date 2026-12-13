@@ -161,6 +161,48 @@ socket.on("hotkey_load", (slots) => {
 });
 
 
+socket.on("potion_result", (res) => {
+  const potionAnimMap = {
+    "2": "poison-red",
+    "4": "poison-orange",
+    "5": "poison-white"
+  };
+
+  if (!res.success) {
+    appendMessage(`⚠️ ${res.message || "使用失敗"}`);
+    return;
+  }
+
+  const parts = [];
+  if (res.hp_restored > 0) parts.push(`回復 ${res.hp_restored} HP`);
+  if (res.mp_restored > 0) parts.push(`回復 ${res.mp_restored} MP`);
+  appendMessage(`🧪 使用 ${res.item_name}${parts.length ? `，${parts.join('、')}！` : ''}`);
+
+  refreshInventory();
+  if (document.getElementById("statusPanel").style.display === "block") {
+    updateStatusPanel();
+  }
+
+  if (typeof player !== "undefined") {
+    const animName = potionAnimMap[String(res.item_id)];
+    const gx = player.x;
+    const gy = player.y;
+
+    if (animName && Number.isFinite(gx) && Number.isFinite(gy)) {
+      playAnimationByName(animName, Math.floor(gx), Math.floor(gy));
+      socket.emit("potion_anim", {
+        anim: animName,
+        x: Math.floor(player.x),
+        y: Math.floor(player.y),
+        z: player.z ?? 0
+      });
+    } else {
+      console.warn("動畫未觸發：無有效的格座標");
+    }
+  }
+
+  drawMap();
+});
 
 
 
@@ -585,60 +627,14 @@ function createHpUseButton(item, nextRight) {	//使用恢復道具
   useBtn.style.top = "50%";
   useBtn.style.transform = "translateY(-50%)";
 
-  useBtn.onclick = () => {
-    // 🌟 新增：前端擋下滿血吃藥，避免浪費道具與發送無效請求
-    if (typeof player !== "undefined" && player.hp >= (player.stats?.max_hp || 100)) {
-      appendMessage("⚠️ 目前血量已滿，不需要使用道具！");
-      return; 
-    }
+	useBtn.onclick = () => {
+		if (typeof player !== "undefined" && player.hp >= (player.stats?.max_hp || 100)) {
+		  appendMessage("⚠️ 目前血量已滿，不需要使用道具！");
+		  return; 
+		}
 
-    fetch("use_item.php", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: `user_id=${encodeURIComponent(userId)}&item_id=${encodeURIComponent(item.item_id)}`
-    })
-      .then(res => res.json())
-      .then(result => {
-        if (result.success) {
-          appendMessage(`🧪 使用 ${item.name}，回復 ${result.hp_restored} HP！`);
-          refreshInventory();
-          if (document.getElementById("statusPanel").style.display === "block") {
-            updateStatusPanel();
-          }
-          if (typeof player !== "undefined") {
-            
-            // 🛑 移除了原本自己覆寫 player.hp 和 max_hp 的舊邏輯
-            
-            // 🌟 關鍵改動：告訴 Node.js「我吃藥了，這罐藥水可以補多少血」
-            // 讓 Node.js 去用記憶體裡最新的血量加上去，然後再廣播給所有人
-            socket.emit("use_potion", { 
-              hp_restored: result.hp_restored || 0 
-            });
-
-            // 播放特效動畫維持不變
-            const animName = potionAnimMap[String(item.item_id)];
-            const gx = player.x;
-            const gy = player.y;
-
-            if (animName && Number.isFinite(gx) && Number.isFinite(gy)) {
-              playAnimationByName(animName, Math.floor(gx), Math.floor(gy));
-              socket.emit("potion_anim", {
-                anim: animName,
-                x: Math.floor(player.x),
-                y: Math.floor(player.y),
-                z: player.z ?? 0
-              });
-            } else {
-              console.warn("動畫未觸發：無有效的格座標");
-            }
-          }
-          
-          drawMap();
-        } else {
-          appendMessage(`⚠️ ${result.message || result.error || "使用失敗"}`);
-        }
-      });
-  };
+		socket.emit("use_potion", { item_id: item.item_id });
+	};
 
   return useBtn;
 }
