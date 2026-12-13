@@ -2568,69 +2568,76 @@ gameNamespace.on('connection', (socket) => {
 	  });
 	});
 
-	// --- 接收前端吃藥的請求，並在 Node.js 記憶體中加血 ---
-	socket.on("use_potion", ({ hp_restored, mp_restored }) => {
-	  const p = players[socket.userId];
-	  if (!p) return; // 防呆：玩家不在記憶體中就不處理
+	// 使用補血補魔道具
+	socket.on("use_potion", async ({ item_id }) => {
+	  const userId = socket.userId;
+	  const p = players[userId];
+	  if (!userId || !p) return;
 
-	  // 取得玩家的最大 HP / MP (預設 100/50)
+	  const itemId = parseInt(item_id);
+	  const itemData = gameItemData[itemId];
+
+	  // 回復量只看伺服器自己載入的資料，玩家傳什麼數字都沒用
+	  const hpEffect = itemData?.effect?.hp ? parseInt(itemData.effect.hp) || 0 : 0;
+	  const mpEffect = itemData?.effect?.mp ? parseInt(itemData.effect.mp) || 0 : 0;
+
+	  if (!itemData || (hpEffect <= 0 && mpEffect <= 0)) {
+		socket.emit("potion_result", { success: false, message: "此道具無法使用" });
+		return;
+	  }
+
+	  // 條件式扣除庫存：affectedRows=0 代表玩家根本沒有這個道具，直接擋下
+	  const [updateResult] = await db.query(
+		"UPDATE mined_item SET count = count - 1 WHERE user_id = ? AND item_id = ? AND count > 0",
+		[userId, itemId]
+	  );
+	  if (updateResult.affectedRows === 0) {
+		socket.emit("potion_result", { success: false, message: "道具數量不足" });
+		return;
+	  }
+	  await db.query(
+		"DELETE FROM mined_item WHERE user_id = ? AND item_id = ? AND count <= 0",
+		[userId, itemId]
+	  );
+
 	  const maxHp = p.stats?.max_hp || 100;
-	  const maxMp = p.stats?.max_mp || 0; 
+	  const maxMp = p.stats?.max_mp || 0;
+	  let actualHeal = 0;
+	  let actualMpHeal = 0;
 
-	  // --- 1. 處理 HP 回復 ---
-	  if (hp_restored > 0 && p.hp < maxHp) {
-		// 用 Node.js 記憶體裡的最新血量來加，絕不會跟定時器打架
-		const newHp = Math.min(p.hp + hp_restored, maxHp);
-		const actualHeal = newHp - p.hp; // 算出實際補了多少血 (避免滿血溢出)
-		
-		// 更新記憶體血量
+	  if (hpEffect > 0 && p.hp < maxHp) {
+		const newHp = Math.min(p.hp + hpEffect, maxHp);
+		actualHeal = newHp - p.hp;
 		p.hp = newHp;
 
-		// 廣播給所有人 (更新介面血條)
-		gameNamespace.emit("player_hp_update", { 
-		  userId: socket.userId, 
-		  hp: p.hp, 
-		  maxHp: maxHp,
-		  gx: p.x,
-		  gy: p.y,
-		  gz: p.z ?? 0
+		gameNamespace.emit("player_hp_update", {
+		  userId, hp: p.hp, maxHp, gx: p.x, gy: p.y, gz: p.z ?? 0
 		});
-		
-		// 廣播給所有人 (觸發畫面上綠色的 +X HP 飄字動畫)
-		gameNamespace.emit("player_hp_gain", { 
-		  userId: socket.userId, 
-		  amount: actualHeal, 
-		  x: p.x, 
-		  y: p.y, 
-		  z: p.z ?? 0
+		gameNamespace.emit("player_hp_gain", {
+		  userId, amount: actualHeal, x: p.x, y: p.y, z: p.z ?? 0
 		});
 	  }
 
-	  // --- 2. 處理 MP 回復 (順便幫你把未來藍色藥水的邏輯預留好) ---
-	  if (mp_restored > 0 && p.mp < maxMp) {
-		const newMp = Math.min(p.mp + mp_restored, maxMp);
-		const actualMpHeal = newMp - p.mp;
-		
+	  if (mpEffect > 0 && (p.mp ?? 0) < maxMp) {
+		const newMp = Math.min((p.mp ?? 0) + mpEffect, maxMp);
+		actualMpHeal = newMp - (p.mp ?? 0);
 		p.mp = newMp;
 
-		gameNamespace.emit("player_mp_update", { 
-		  userId: socket.userId, 
-		  mp: p.mp, 
-		  maxHp: maxHp, // 避免某些舊版前端報錯，順便傳
-		  maxMp: maxMp,
-		  gx: p.x,
-		  gy: p.y,
-		  gz: p.z ?? 0
+		gameNamespace.emit("player_mp_update", {
+		  userId, mp: p.mp, maxHp, maxMp, gx: p.x, gy: p.y, gz: p.z ?? 0
 		});
-		
-		gameNamespace.emit("player_mp_gain", { 
-		  userId: socket.userId, 
-		  amount: actualMpHeal, 
-		  x: p.x, 
-		  y: p.y, 
-		  z: p.z ?? 0
+		gameNamespace.emit("player_mp_gain", {
+		  userId, amount: actualMpHeal, x: p.x, y: p.y, z: p.z ?? 0
 		});
 	  }
+
+	  socket.emit("potion_result", {
+		success: true,
+		item_id: itemId,
+		item_name: itemData.name,
+		hp_restored: actualHeal,
+		mp_restored: actualMpHeal
+	  });
 	});
   
 	// 全服廣播聊天訊息
