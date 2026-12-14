@@ -1,5 +1,6 @@
 const monsters = {};	//怪物
 const monsterSprites = {}; // 怪物圖片快取
+const monsterFlashCanvas = document.createElement("canvas"); // 受擊閃白用
 
 
 function loadMonsterSprite(icon) {
@@ -90,8 +91,17 @@ function drawMonster(monster, dx, dy, gx, gy, gz) {
       alpha = 1 - fadeProgress;
     }
 
-    const screenX = dx * TILE_SIZE + offsetX;
-    const screenY = dy * TILE_SIZE + offsetY + offsetDrawY;
+    // 💥 擊退位移（純視覺，怪物實際座標不變）
+    let kbX = 0, kbY = 0;
+    if (monster.kb && now - monster.kb.start < 200) {
+      const kt = (now - monster.kb.start) / 200;
+      const k = Math.sin(kt * Math.PI) * (monster.kb.power || 10);
+      kbX = monster.kb.dx * k;
+      kbY = monster.kb.dy * k;
+    }
+
+    const screenX = dx * TILE_SIZE + offsetX + kbX;
+    const screenY = dy * TILE_SIZE + offsetY + offsetDrawY + kbY;
 
     // 🖼️ 怪物圖片
     ctx.save();
@@ -104,6 +114,46 @@ function drawMonster(monster, dx, dy, gx, gy, gz) {
       drawW, drawH
     );
     ctx.restore();
+
+    // ⚡ 受擊閃白（把同一幀染白疊上去）
+    if (monster.flashUntil && now < monster.flashUntil && !monster.isDead) {
+      const fc = monsterFlashCanvas;
+      if (fc.width !== SPRITE_W || fc.height !== SPRITE_H) {
+        fc.width = SPRITE_W; fc.height = SPRITE_H;
+      }
+      const fctx = fc.getContext("2d");
+      fctx.clearRect(0, 0, SPRITE_W, SPRITE_H);
+      fctx.globalCompositeOperation = "source-over";
+      fctx.drawImage(img, sx, sy, SPRITE_W, SPRITE_H, 0, 0, SPRITE_W, SPRITE_H);
+      fctx.globalCompositeOperation = "source-in";
+      fctx.fillStyle = "#ffffff";
+      fctx.fillRect(0, 0, SPRITE_W, SPRITE_H);
+      ctx.save();
+      ctx.globalAlpha = 0.85 * alpha;
+      ctx.drawImage(fc, screenX, screenY, drawW, drawH);
+      ctx.restore();
+    }
+
+    // ❗ 攻擊前搖：紅圈 + 驚嘆號，提醒玩家走位
+    if (monster.windupUntil && now < monster.windupUntil && !monster.isDead) {
+      const pulse = 0.6 + 0.4 * Math.sin(now / 60);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,40,40,${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(screenX + drawW / 2, screenY + drawH - 4, drawW * 0.42, 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const bounce = Math.abs(Math.sin(now / 90)) * 5;
+      ctx.font = "bold 26px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#000";
+      ctx.fillStyle = "#ffeb3b";
+      ctx.strokeText("!", screenX + drawW / 2, screenY - 8 - bounce);
+      ctx.fillText("!", screenX + drawW / 2, screenY - 8 - bounce);
+      ctx.restore();
+    }
 
     // ❤️ 血條
     if (monster.hp > 0 && !monster.isDead) {
@@ -130,9 +180,9 @@ function drawMonster(monster, dx, dy, gx, gy, gz) {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      
-      // 計算繪製座標 (保持不變)
-      const x = dx * TILE_SIZE + TILE_SIZE / 2;
+
+      // 計算繪製座標（含隨機偏移，避免數字疊在一起）
+      const x = dx * TILE_SIZE + TILE_SIZE / 2 + (e.jitterX || 0) + (e.offsetX || 0);
       const y = dy * TILE_SIZE - rise;
 
       ctx.font = "bold 16px sans-serif";
@@ -140,13 +190,12 @@ function drawMonster(monster, dx, dy, gx, gy, gz) {
       ctx.textBaseline = "bottom";
       ctx.lineWidth = 2;
 
-      // ✅ 修改這裡：支援自訂顏色
-      // 如果事件中有指定顏色就用指定的，沒有就用預設的紅色
-      ctx.strokeStyle = e.stroke || "#ffAAAA";      // 預設淺紅描邊
-      ctx.fillStyle = e.color || "rgba(255,0,0,0.7)"; // 預設紅色填充
+      ctx.strokeStyle = e.stroke || "#ffAAAA";
+      ctx.fillStyle = e.color || "rgba(255,0,0,0.7)";
 
-      ctx.strokeText(`-${e.damage}`, x, y);
-      ctx.fillText(`-${e.damage}`, x, y);
+      const label = `-${e.damage}`;
+      ctx.strokeText(label, x, y);
+      ctx.fillText(label, x, y);
       ctx.restore();
     });
   }
@@ -206,11 +255,12 @@ socket.on("monster_move", ({ id, x, y, z, facing, frame }) => {
 
 
 // 怪物被攻擊
-socket.on("monster_attacked", ({ id, hp, attackerId }) => {
+socket.on("monster_attacked", ({ id, hp, attackerId, damage: dealtDamage }) => {
   const monster = monsters[id];
   if (!monster) return;
 
-  const damage = monster.hp - hp;
+  // 伺服器有給實際傷害就用它（寵物傷害才不會算錯），沒有才用血量差推算
+  const damage = Number.isFinite(dealtDamage) ? dealtDamage : monster.hp - hp;
   monster.hp = hp;
 
   const currentZ = Number.isFinite(player.z) ? player.z : 0;
@@ -224,13 +274,25 @@ socket.on("monster_attacked", ({ id, hp, attackerId }) => {
     triggerHitEffect(monster.x, monster.y, monsterZ, "player");
   }
 
+  // ⚡ 閃白 + 擊退方向（由攻擊者位置推向怪物）
+  monster.flashUntil = Date.now() + 130;
+  const attacker = (String(attackerId) === String(window.userId))
+    ? player
+    : (typeof players !== "undefined" ? players[attackerId] : null);
+  if (attacker && Number.isFinite(attacker.x)) {
+    const kdx = Math.sign(monster.x - attacker.x);
+    const kdy = Math.sign(monster.y - attacker.y);
+    if (kdx || kdy) {
+      monster.kb = { dx: kdx, dy: kdy, start: Date.now(), power: 9 };
+    }
+  }
+
   // 顯示傷害數字
   if (damage > 0) {
     monster.damageEvents = monster.damageEvents || [];
-    
-    // ✅ 這裡可以明確指定是 "一般玩家傷害" 的顏色
-    monster.damageEvents.push({ 
-      damage, 
+    monster.damageEvents.push({
+      damage,
+      jitterX: Math.round((Math.random() * 2 - 1) * 11),
       start: Date.now(),
       color: "rgba(255,0,0,0.9)", // 紅色 (玩家)
       stroke: "#ffAAAA"           // 淡紅描邊

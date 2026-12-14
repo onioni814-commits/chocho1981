@@ -1715,6 +1715,7 @@ canvas.addEventListener("click", async (e) => {
     const spellEffect = modePayload?.default_effect || {};
     const isHealSpell = !!spellEffect.heal;
 
+    faceTowards(gx, gy); // 施法時先面對目標格
     castMagic(player, gx, gy, gz, modePayload, (hitX, hitY, hitZ) => {
 
       // ✨ 治癒系法術：找命中格上的玩家（含自己）
@@ -1743,7 +1744,8 @@ canvas.addEventListener("click", async (e) => {
       // ⚔️ 原本的攻擊魔法邏輯（打怪）
       for (const monster of Object.values(monsters)) {
         if (monster.x === hitX && monster.y === hitY && monster.z === hitZ) {
-          socket.emit("attack_monster", { 
+          faceTowards(hitX, hitY); // 自動面對怪物
+          socket.emit("attack_monster", {
             userId, 
             monsterId: monster.id, 
             attackType: "magic",
@@ -1772,6 +1774,7 @@ canvas.addEventListener("click", async (e) => {
     if (px >= drawX && px <= drawX + SPRITE_W && py >= drawY && py <= drawY + SPRITE_H) {
       const dx = Math.abs(player.x - mgx), dy = Math.abs(player.y - mgy);
       if (dx + dy === 1) {
+        faceTowards(mgx, mgy); // 自動面對怪物
         socket.emit("attack_monster", { userId, monsterId: monster.id, z: gz });
         triggerHitEffect?.(mgx, mgy, gz, "player", "melee");
       } else {
@@ -2043,6 +2046,7 @@ function moveAdjacentTo(gx, gy, onArrive, gz) {
 function faceTowards(gx, gy) {
   const dx = gx - player.x;
   const dy = gy - player.y;
+  if (dx === 0 && dy === 0) return;
   if (Math.abs(dx) > Math.abs(dy)) {
     playerFacing = dx > 0 ? "right" : "left";
   } else {

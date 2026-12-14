@@ -1200,10 +1200,17 @@ function drawPlayerSprite(p, dx, dy, isSelf = false, gz) {
   const sx = frame * PLAYER_FRAME_WIDTH + col * charW;
   const sy = (PLAYER_DIRECTIONS[direction] || 0) * PLAYER_FRAME_HEIGHT + row * charH;
 
+  // 💥 攻擊前衝（只有自己，func_combat_fx.js 控制）
+  let lungeX = 0, lungeY = 0;
+  if (isSelf && typeof fxLungeOffset === "function") {
+    const lo = fxLungeOffset();
+    lungeX = lo.x; lungeY = lo.y;
+  }
+
   ctx.drawImage(
     img,
     sx, sy, PLAYER_FRAME_WIDTH, PLAYER_FRAME_HEIGHT,
-    dx * TILE_SIZE, dy * TILE_SIZE, TILE_SIZE, TILE_SIZE
+    dx * TILE_SIZE + lungeX, dy * TILE_SIZE + lungeY, TILE_SIZE, TILE_SIZE
   );
 }
 
@@ -1419,6 +1426,9 @@ function drawMap(currentZ) {
   drawMpBubbles(cz);
   drawPlayersAndBubbles(cz);
 
+  // 💥 打擊感：粒子、掉落飛行、稀有光柱、受傷紅閃
+  if (typeof drawCombatFx === "function") drawCombatFx(cz);
+
   if (isPlacementMode() && placementHover) {
     const { gx, gy } = placementHover;
     const pt = worldToScreen(gx, gy);
@@ -1498,11 +1508,11 @@ function drawMap(currentZ) {
 
   // 把 FPS 畫在畫面左上角
 
-  ctx.save();
-  ctx.fillStyle = currentFps >= 50 ? "lime" : "red";
-  ctx.font = "bold 20px Arial";
-  ctx.fillText(`FPS: ${currentFps}`, 810, 30);
-  ctx.restore();
+//  ctx.save();
+//  ctx.fillStyle = currentFps >= 50 ? "lime" : "red";
+//  ctx.font = "bold 20px Arial";
+//  ctx.fillText(`FPS: ${currentFps}`, 810, 30);
+//  ctx.restore();
 
   
 }
