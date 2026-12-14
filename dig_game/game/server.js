@@ -1,6 +1,7 @@
 const db = require('./db');
 const { preloadWorldFromDatabase, blocks, world, tiles ,isPassable ,handleBlockUpdates ,handleChunkLoading ,handleBlockStatus} = require("./dig_js/blocks");
 const { getPlayerPosition, getPlayerName, getPlayerStats, getClientIp, handlePlayer, loadHotkeys, setupHotkeys, createPlayer, handleLogin} = require("./dig_js/player");
+const muteSystem = require("./dig_js/mute"); // 🔇 禁言系統
 
 const http = require('http');
 const socketIo = require('socket.io');
@@ -1765,6 +1766,9 @@ gameNamespace.on('connection', (socket) => {
 		// 加入線上清單
 		onlineUsers.set(userId, name);
 
+		// 🔇 若在禁言中，登入時提醒解除時間
+		muteSystem.notifyIfMuted(socket);
+
 		// 廣播線上人數與名單給所有人 (這個通常還是全服廣播，因為是 UI 列表)
 		gameNamespace.emit('online_list', {
 		  count: onlineUsers.size,
@@ -2644,14 +2648,32 @@ gameNamespace.on('connection', (socket) => {
 	const fs = require('fs');
 	const logPath = '/www/log/node_game_chat.log'; // 要寫入的 log 檔案路徑
 
-	socket.on('chat_broadcast', (data) => {
-	  // data = { userId, message }
-	  const player = players[data.userId];
+	socket.on('chat_broadcast', async (data) => {
+	  // data = { userId, message }；發言者身分以登入驗證的 socket.userId 為準
+	  const senderId = socket.userId;
+	  if (!senderId || typeof data?.message !== 'string') return;
+	  const player = players[senderId];
 	  const name = player?.name || '未知玩家';
+
+	  // 🔇 管理者禁言指令（/mute、/禁言、/unmute、/mutelist），不廣播出去
+	  if (await muteSystem.handleCommand(socket, data.message)) return;
+
+	  // 🔇 禁言中：攔截廣播，只通知本人
+	  const mute = muteSystem.getActiveMute(senderId);
+	  if (mute) {
+		socket.emit('chat_private', {
+		  fromUserId: 0, toUserId: senderId,
+		  message: muteSystem.blockedNotice(mute)
+		});
+		fs.appendFile(logPath,
+		  `[${new Date().toISOString()}] [禁言攔截] [${name}] ${data.message}\n`,
+		  (err) => { if (err) console.error("❌ 無法寫入聊天 log:", err); });
+		return;
+	  }
 
 	  // ✅ 廣播給所有人
 	  gameNamespace.emit('chat_message', {
-		from: data.userId,
+		from: senderId,
 		name,
 		message: data.message,
 		type: 'broadcast'
@@ -2678,16 +2700,32 @@ gameNamespace.on('connection', (socket) => {
 
 
 	socket.on('chat_private', (data) => {
-		const fromPlayer = players[data.fromUserId];
+		// 發言者身分以登入驗證的 socket.userId 為準
+		const senderId = socket.userId;
+		if (!senderId || typeof data?.message !== 'string') return;
+		const fromPlayer = players[senderId];
 		const fromName = fromPlayer?.name || '未知玩家';
+
+		// 🔇 禁言中：私訊也攔截，只通知本人
+		const mute = muteSystem.getActiveMute(senderId);
+		if (mute) {
+			socket.emit('chat_private', {
+				fromUserId: 0, toUserId: senderId,
+				message: muteSystem.blockedNotice(mute)
+			});
+			fs.appendFile(logPath,
+				`[${new Date().toISOString()}] [禁言攔截-私訊] [${fromName} → ${data.toUserId}] ${data.message}\n`,
+				err => { if (err) console.error("❌ 無法寫入聊天 log:", err); });
+			return;
+		}
 
 		// 找到目標玩家的 socket
 		const targetSocket = Array.from(gameNamespace.sockets.values())
-			.find(s => s.userId === data.toUserId);
+			.find(s => String(s.userId) === String(data.toUserId));
 
 		if (targetSocket) {
 			targetSocket.emit('chat_message', {
-				from: data.fromUserId,
+				from: senderId,
 				to: data.toUserId,
 				name: fromName,
 				message: data.message,
@@ -2699,7 +2737,7 @@ gameNamespace.on('connection', (socket) => {
 
 		// 自己也收到訊息（顯示「你對 XXX 說」）
 		socket.emit('chat_message', {
-			from: data.fromUserId,
+			from: senderId,
 			to: data.toUserId,
 			name: fromName,
 			message: data.message,
@@ -2712,7 +2750,7 @@ gameNamespace.on('connection', (socket) => {
 			hour: '2-digit', minute: '2-digit', second: '2-digit',
 			hour12: false, timeZone: 'Asia/Taipei'
 		});
-		const logLine = `[${timestamp}] [私訊 ${data.fromUserId} → ${data.toUserId}] [${fromName}] ${data.message}\n`;
+		const logLine = `[${timestamp}] [私訊 ${senderId} → ${data.toUserId}] [${fromName}] ${data.message}\n`;
 		fs.appendFile(logPath, logLine, err => {
 			if (err) console.error("❌ 無法寫入私人聊天 log:", err);
 		});
@@ -3361,6 +3399,7 @@ gameNamespace.on('connection', (socket) => {
 
 
 (async () => {
+  await muteSystem.init({ db, userSockets, players }); // 🔇 禁言系統（自動建表、載入名單）
   await loadMonstersFromDatabase();             // ✅ 1. 載入怪物種類資料（id, name, hp）
   await preloadWorldFromDatabase(world, tiles); 
   await preloadWorldAroundSpawnPoints();        // ✅ 2. 預先把重生點附近加入 world
