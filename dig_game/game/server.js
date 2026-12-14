@@ -612,7 +612,40 @@ async function handleMonsterAttack(m, now) {
     }
   }
 
-  if (!targetId || !targetPlayer) return false;
+  if (!targetId || !targetPlayer) {
+    // ❗ 前搖中目標走開了：站著蓄力到前搖結束，然後揮空（走位可以躲掉）
+    if (m.windupUntil) {
+      if (now >= m.windupUntil) {
+        m.windupUntil = 0;
+        m.nextAttackAt = now + 400;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ===========================================
+  // ❗ 攻擊前搖：先蓄力約 0.5 秒（頭上驚嘆號），再真正打下去
+  // ===========================================
+  if (!m.windupUntil) {
+    m.windupUntil = now + 500;
+    const wdx = targetPlayer.x - m.x;
+    const wdy = targetPlayer.y - m.y;
+    m.facing = Math.abs(wdx) > Math.abs(wdy)
+      ? (wdx > 0 ? "right" : "left")
+      : (wdy > 0 ? "down" : "up");
+    const chunkId = getChunkId(m.x, m.y, mz);
+    gameNamespace.to(chunkId).emit("monster_windup", {
+      id: m.id, targetId, duration: 650,
+      x: m.x, y: m.y, z: m.z, facing: m.facing
+    });
+    gameNamespace.to(chunkId).emit("monster_move", {
+      id: m.id, x: m.x, y: m.y, z: m.z, facing: m.facing, frame: m.frame
+    });
+    return true; // 蓄力中不移動
+  }
+  if (now < m.windupUntil) return true; // 還在蓄力
+  m.windupUntil = 0;
 
   // ===========================================
   // ⚔️ 執行攻擊邏輯
@@ -1387,15 +1420,18 @@ async function handleMonsterDrops(monster, userId) {
     if (!targetUserId) continue;
 
     // --- 將分配結果寫入暫存容器 ---
+    // 💥 稀有掉落標記（低機率或裝備）：前端顯示光柱與金色浮字
+    const isRareDrop = drop.chance < 0.1 || itemType === 'equip';
     if (itemType !== 'equip') {
       const key = `${targetUserId}_${itemId}`;
       if (!pendingStackables[key]) {
-        pendingStackables[key] = { userId: targetUserId, itemId, amount: 0, itemName: drop.itemName };
+        pendingStackables[key] = { userId: targetUserId, itemId, amount: 0, itemName: drop.itemName, rare: false };
       }
       pendingStackables[key].amount += dropAmount; // 合併同類型道具數量
+      pendingStackables[key].rare = pendingStackables[key].rare || isRareDrop;
     } else {
       for (let i = 0; i < dropAmount; i++) {
-        pendingEquips.push({ userId: targetUserId, itemId, itemName: drop.itemName });
+        pendingEquips.push({ userId: targetUserId, itemId, itemName: drop.itemName, rare: isRareDrop });
       }
     }
 
@@ -1502,6 +1538,26 @@ async function handleMonsterDrops(monster, userId) {
         }
       }
     }
+  }
+
+  // 💥 掉落特效廣播（附近玩家看得到稀有光柱，撿到的人看到道具飛向自己）
+  const lootDrops = [
+    ...Object.values(pendingStackables).map(i => ({
+      userId: i.userId, itemId: i.itemId, itemName: i.itemName,
+      amount: i.amount, rare: !!i.rare
+    })),
+    ...pendingEquips.map(e => ({
+      userId: e.userId, itemId: e.itemId, itemName: e.itemName,
+      amount: 1, rare: !!e.rare
+    }))
+  ];
+  if (lootDrops.length > 0) {
+    const chunkId = getChunkId(monster.x, monster.y, monster.z ?? 0);
+    gameNamespace.to(chunkId).emit("monster_loot", {
+      x: monster.x, y: monster.y, z: monster.z ?? 0,
+      monsterName: monster.name,
+      drops: lootDrops
+    });
   }
 
   // 清空仇恨值
@@ -2195,8 +2251,9 @@ gameNamespace.on('connection', (socket) => {
 
 		gameNamespace.emit("monster_attacked", {
 			id: monsterId,
-			hp: monster.hp, 
-			attackerId: userId
+			hp: monster.hp,
+			attackerId: userId,
+			damage: atk
 		});
 
 		// 播放玩家攻擊特效
