@@ -1,0 +1,420 @@
+/* index_admin.php 專用：文件偽裝外觀（文字模式）
+   只改外觀，不改任何遊戲邏輯。原 index.php 不受影響。 */
+
+:root {
+  --doc-bg: #ececec;
+  --doc-paper: #ffffff;
+  --doc-ink: #222222;
+  --doc-muted: #666666;
+  --doc-line: #c9c9c9;
+  --doc-accent: #2f5496;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--doc-bg) !important;
+  color: var(--doc-ink) !important;
+  font-family: "PMingLiU", "MingLiU", "DFKai-SB", serif !important;
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+/* 所有面板一律白底黑字、無背景圖、無圓角遊戲感 */
+body.admin-doc *,
+body.admin-doc *::before,
+body.admin-doc *::after {
+  background-image: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  border-radius: 0 !important;
+  font-family: "PMingLiU", "MingLiU", "DFKai-SB", serif !important;
+}
+
+body.admin-doc img,
+body.admin-doc #dialogFace {
+  display: none !important;
+}
+
+/* ---------- 假工具列 ---------- */
+.doc-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20000;
+  background: #f7f7f7;
+  border-bottom: 1px solid var(--doc-line);
+  padding: 6px 14px;
+  font-size: 14px;
+  color: #333;
+  user-select: none;
+}
+.doc-toolbar .doc-title {
+  font-weight: bold;
+  margin-right: 18px;
+}
+.doc-toolbar span.menu { margin-right: 14px; color: #444; }
+.doc-toolbar .doc-tools {
+  display: block;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #e2e2e2;
+  color: #555;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+/* ---------- 紙張 ---------- */
+.doc-page {
+  width: 1040px;
+  max-width: calc(100vw - 32px);
+  margin: 22px auto 40px;
+  background: var(--doc-paper);
+  border: 1px solid var(--doc-line);
+  padding: 44px 40px 30px;
+  box-sizing: border-box;
+}
+.doc-page h1 {
+  font-size: 22px;
+  text-align: center;
+  margin: 0 0 6px;
+  letter-spacing: 4px;
+}
+.doc-meta {
+  text-align: center;
+  color: var(--doc-muted);
+  font-size: 13px;
+  border-bottom: 2px solid #333;
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+}
+.doc-page h2 {
+  font-size: 17px;
+  margin: 22px 0 8px;
+}
+.doc-page p { margin: 6px 0; text-align: justify; }
+.doc-caption {
+  text-align: center;
+  font-size: 13px;
+  color: var(--doc-muted);
+  margin: 6px 0 0;
+}
+.doc-footer {
+  margin-top: 26px;
+  border-top: 1px solid var(--doc-line);
+  padding-top: 8px;
+  text-align: center;
+  color: var(--doc-muted);
+  font-size: 12px;
+}
+
+/* ---------- 地圖表格（canvas 本體，必須維持 960x672 1:1，否則點擊座標會偏） ---------- */
+#gameWrapper {
+  position: relative !important;
+  display: block;
+  width: 960px;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 auto;
+  float: none !important;
+  transform: none !important;
+}
+#gameCanvas {
+  display: block;
+  width: 960px;
+  height: 672px;
+  background: #fff;
+  border: 1px solid #999;
+  cursor: default;
+}
+#toggleChatBtn {
+  position: absolute;
+  top: -34px;
+  right: 0;
+}
+
+/* 滑鼠移過格子的說明（所有人／道具／地形） */
+#adminCellTip {
+  position: fixed;
+  z-index: 30000;
+  display: none;
+  pointer-events: none;
+  background: #ffffe1;
+  color: #222;
+  border: 1px solid #888;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.55;
+  max-width: 320px;
+  white-space: pre-line;
+}
+
+/* ---------- 按鈕與表單：文件式 ---------- */
+body.admin-doc button,
+body.admin-doc input,
+body.admin-doc select,
+body.admin-doc textarea {
+  background: #fff !important;
+  color: var(--doc-ink) !important;
+  border: 1px solid #aaa !important;
+  padding: 3px 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+body.admin-doc button:hover { background: #eef2f8 !important; }
+body.admin-doc input[type="text"],
+body.admin-doc input[type="number"] { cursor: text; }
+
+/* ---------- 狀態列／快捷格 ----------
+   原 style.css 把這塊面板固定浮動在畫面上；文字模式強制回到文件流，
+   放在「三、備註與附表」標題下方，像文件內文一樣。 */
+#chatContainer, #statusBar, #playerInfo, .doc-two-col, .doc-main,
+#chatMessages, .hotkeys, .stats, #toolCount {
+  position: static !important;
+  float: none !important;
+  transform: none !important;
+  left: auto !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: auto !important;
+  z-index: auto !important;
+}
+#chatContainer {
+  width: auto !important;
+  max-width: 100% !important;
+  height: auto !important;
+  margin: 14px 0 0 !important;
+  box-sizing: border-box;
+}
+#statusBar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: auto !important;
+  max-width: 100% !important;
+  height: auto !important;
+  margin: 0 !important;
+  border: 1px solid var(--doc-line);
+  padding: 6px 10px;
+  background: #fafafa;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+}
+.hotkeys { display: flex; gap: 0; }
+.hotkey-slot {
+  width: 52px;
+  min-height: 40px;
+  border: 1px solid var(--doc-line);
+  margin-left: -1px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 2px;
+  box-sizing: border-box;
+  background: #fff;
+  overflow: hidden;
+}
+.stats { display: flex; gap: 18px; font-size: 14px; }
+#onlineUsersDisplay, #toggleFriendPanel { cursor: pointer; text-decoration: underline; }
+
+/* ---------- 備註欄（聊天）與個人資料表 ---------- */
+.doc-two-col {
+  display: flex; gap: 18px; margin-top: 12px; align-items: flex-start;
+  width: auto !important; max-width: 100% !important; box-sizing: border-box;
+}
+.doc-two-col .doc-main { flex: 1 1 auto; min-width: 0; width: auto !important; }
+#chatMessages {
+  width: auto !important;
+  max-width: 100% !important;
+  height: 150px !important;
+  overflow-y: auto;
+  border: 1px solid var(--doc-line);
+  padding: 8px 10px;
+  font-size: 14px;
+  background: #fff;
+  box-sizing: border-box;
+}
+#chatInput {
+  position: static !important;
+  width: calc(100% - 92px) !important;
+  box-sizing: border-box; margin-top: 6px;
+}
+#sendBtn { position: static !important; width: 80px; margin-top: 6px; }
+#playerInfo {
+  flex: 0 0 300px;
+  width: 300px !important;
+  max-width: 100% !important;
+  height: auto !important;
+  margin: 0 !important;
+  border: 1px solid var(--doc-line);
+  padding: 10px 12px;
+  background: #fafafa;
+  box-sizing: border-box;
+}
+#playerInfo .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+#playerInfo .btn-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+#playerInfo .btn-grid > div { display: flex; gap: 6px; }
+#playerInfo .btn-grid button { flex: 1; }
+
+/* ---------- 浮動面板：全部改成文件附表 ---------- */
+#onlineUserPanel, #friendPanel,
+#inventoryPanel, #statusPanel, #dialogBox,
+#shopBox, #sellBox, #forgeBox, #enhanceBox,
+#contextMenu, #teleportMenu, #tileSelector,
+#typingModal, #portalForm, #rankModal > div {
+  background: #fff !important;
+  color: var(--doc-ink) !important;
+  border: 1px solid #888 !important;
+  padding: 12px 14px;
+  font-size: 14px;
+  max-height: 82vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+#onlineUserPanel { position: fixed; top: 84px; right: 16px; width: 240px; z-index: 10001; }
+#friendPanel { position: fixed; top: 84px; right: 268px; width: 280px; z-index: 10001; }
+#inventoryPanel, #statusPanel, #dialogBox,
+#forgeBox, #enhanceBox {
+  position: fixed;
+  top: 84px;
+  right: 16px;
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  z-index: 10002;
+}
+#shopBox, #sellBox {
+  position: absolute;
+  width: 540px;
+  max-width: calc(100vw - 32px);
+  z-index: 10002;
+}
+#contextMenu { position: absolute; width: 220px; z-index: 10003; }
+#contextMenu button, #teleportMenu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 4px;
+}
+#teleportMenu { width: 260px; z-index: 10003; }
+#tileSelector {
+  position: fixed;
+  top: 84px;
+  right: 16px;
+  z-index: 10004;
+  background: #fff !important;
+}
+#tileTabs { text-align: left; margin-bottom: 6px; }
+#tileTabs button { margin-right: 4px; }
+#tileCanvas { background: #fff; border: 1px solid #999; }
+
+#rankModal {
+  position: fixed; inset: 0;
+  background: rgba(240,240,240,.75) !important;
+  z-index: 10005;
+}
+#rankModal > div { width: 560px; max-width: 92vw; margin: 8vh auto; }
+#rankTable { width: 100%; border-collapse: collapse; }
+#rankTable th, #rankTable td { border: 1px solid var(--doc-line); padding: 4px 8px; }
+
+#typingModal {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 520px; max-width: 92vw;
+  z-index: 10006;
+  text-align: center;
+}
+#typingQuestion { font-size: 34px; letter-spacing: 6px; user-select: none; }
+#typingAnswer { font-size: 26px; text-align: center; width: 60%; }
+.zhuyin-block { display: inline-block; margin: 0 6px; }
+.zhuyin { font-size: 16px; color: #555; }
+
+#portalForm { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); z-index: 10006; }
+#portalForm.hidden { display: none; }
+
+#popupOverlay {
+  position: fixed; inset: 0;
+  background: transparent !important;
+  z-index: 9998;
+}
+.popup-message, #popupMessage {
+  position: absolute;
+  top: 12px; left: 50%;
+  transform: translateX(-50%);
+  background: #ffffe1 !important;
+  color: #222 !important;
+  border: 1px solid #888;
+  padding: 6px 16px;
+  z-index: 10007;
+  font-size: 14px;
+}
+
+/* 背包／商店清單改成表格列 */
+.inventoryItems { list-style: none; margin: 0; padding: 0; }
+.inventoryItems li, .shop-item, .sell-item {
+  border-bottom: 1px solid #ddd;
+  padding: 6px 2px;
+  min-height: 0 !important;
+}
+.shop-item, .sell-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.admin-item-icon {
+  display: inline-block;
+  border: 1px solid #bbb;
+  padding: 0 5px;
+  margin-right: 6px;
+  font-size: 12px;
+  color: #555;
+}
+#avatarDisplay {
+  display: inline-block;
+  width: auto !important; height: auto !important;
+  border: 1px solid #aaa;
+  padding: 1px 10px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+#avatarDisplay::after { content: "更換"; font-size: 13px; }
+
+/* 動態產生的 modal（NPC 編輯器等） */
+#modalBackground {
+  background: rgba(240,240,240,.75) !important;
+  z-index: 10008 !important;
+}
+#avatarSelectorModal { z-index: 10009 !important; }
+[id$="IconPreview"], #selectedIconPreview {
+  border: 1px solid #aaa !important;
+  text-align: center;
+  cursor: pointer;
+}
+[id$="IconPreview"]::after, #selectedIconPreview::after {
+  content: "更換圖示";
+  font-size: 12px;
+  color: #555;
+  line-height: 48px;
+}
+body.admin-doc [id$="SelectorModal"],
+body.admin-doc .modal-content,
+body.admin-doc .portal-content {
+  background: #fff !important;
+  color: var(--doc-ink) !important;
+  border: 1px solid #888 !important;
+}
+
+/* ---------- 載入畫面：文件開啟中 ---------- */
+#bootScreen {
+  position: fixed; inset: 0;
+  background: #ececec !important;
+  color: #333 !important;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  z-index: 99999;
+  font-size: 15px;
+}
+#bootBarWrap { width: 420px; max-width: 80vw; height: 10px; border: 1px solid #aaa; background: #fff; }
+#bootBar { height: 100%; width: 0%; background: #8eaadb !important; transition: width .2s; }
