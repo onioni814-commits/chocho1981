@@ -150,6 +150,10 @@
       ? items.map(function (it) { return it.name + " ×" + it.count; }).join("、")
       : "無"));
     if (block && block.portal) lines.push("備註：傳送門");
+    if (gz > 0 && typeof getSmallWorldExit === "function") {
+      var ex2 = getSmallWorldExit(gz);
+      if (!ex2.hasGate && ex2.x === gx && ex2.y === gy) lines.push("備註：小世界出口（站在此格按離開小世界）");
+    }
     if (block && (block.spawn || block.spawn_monster_id)) lines.push("備註：生怪點");
 
     // 格子上的角色
@@ -471,6 +475,24 @@
     window.drawAllNpcs(cz);
     drawMonstersAdmin(cz);
     window.drawPlayers(cz);
+
+    // 小世界出口標示（文字版：「出」字加框，滑鼠移過看明細）
+    if (cz > 0 && typeof getSmallWorldExit === "function") {
+      var exitPos = getSmallWorldExit(cz);
+      if (!exitPos.hasGate) {
+      var ept = worldToScreen(exitPos.x, exitPos.y);
+      if (ept.x >= 0 && ept.y >= 0 && ept.x < canvas.width && ept.y < canvas.height) {
+        ctx.save();
+        ctx.strokeStyle = "#2f5496";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ept.x + 3, ept.y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+        ctx.restore();
+        cellText("出", ept.x / TILE_SIZE, ept.y / TILE_SIZE, {
+          size: 20, bold: true, color: "#2f5496"
+        });
+      }
+      }
+    }
     drawFloatingNumbers(cz);
 
     // 命中標記

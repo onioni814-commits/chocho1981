@@ -1355,6 +1355,134 @@ function scheduleDrawMap(currentZ) {
 }
 
 
+
+// ===== 小世界出口標示 =====
+// 入口座標來自大世界傳送門地塊的 portal 目標（與伺服器 exit_small_world
+// 檢查的座標相同）；找不到時退回預設入口 (0,0)。
+let exitMarkerCache = { z: null, x: 0, y: 0, hasGate: false, at: 0 };
+function getSmallWorldExit(cz) {
+  const now = Date.now();
+  if (exitMarkerCache.z === cz && now - exitMarkerCache.at < 5000) {
+    return exitMarkerCache;
+  }
+  let ex = 0, ey = 0, hasGate = false;
+  for (const [key, b] of blocks.entries()) {
+    if (!b) continue;
+    // 入口座標：大世界傳送門地塊的 portal 目標
+    if (b.id === cz && b.portal) {
+      const portal = typeof b.portal === "string" ? JSON.parse(b.portal) : b.portal;
+      if (portal && Number.isFinite(portal.x) && Number.isFinite(portal.y)) {
+        ex = portal.x; ey = portal.y;
+      }
+    }
+    // 小世界裡有沒有放次元之門（道具 35）：有放就不顯示出口標示，
+    // 免得每個小世界都掛一個牌子太亂；沒放才需要標示指引離開
+    if (!hasGate && Number(key.split(",")[2]) === cz && b.put_item) {
+      const put = typeof b.put_item === "string"
+        ? JSON.parse(b.put_item || "{}") : b.put_item;
+      if (put && (put["35"] || 0) > 0) hasGate = true;
+    }
+  }
+  exitMarkerCache = { z: cz, x: ex, y: ey, hasGate, at: now };
+  return exitMarkerCache;
+}
+
+function drawSmallWorldExitMarker(cz) {
+  if (!(cz > 0)) return;
+  const exit = getSmallWorldExit(cz);
+  if (exit.hasGate) return; // 小世界裡已放次元之門，不顯示出口標示
+  const pt = worldToScreen(exit.x, exit.y);
+  const cx = pt.x + TILE_SIZE / 2;
+  const cy = pt.y + TILE_SIZE / 2;
+  const t = performance.now() / 1000;
+  const onExit = Math.floor(player.x) === exit.x && Math.floor(player.y) === exit.y;
+
+  ctx.save();
+
+  // 出口不在畫面內：在邊緣畫箭頭指方向，附「出口」字樣
+  if (pt.x < -TILE_SIZE || pt.y < -TILE_SIZE ||
+      pt.x >= canvas.width || pt.y >= canvas.height) {
+    const ex = Math.max(34, Math.min(canvas.width - 34, cx));
+    const ey = Math.max(34, Math.min(canvas.height - 34, cy));
+    const ang = Math.atan2(cy - ey, cx - ex);
+    const bob = Math.sin(t * 4) * 3;
+    ctx.translate(ex + Math.cos(ang) * bob, ey + Math.sin(ang) * bob);
+    ctx.fillStyle = "rgba(20,30,60,0.85)";
+    ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#6ee7ff"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.rotate(ang);
+    ctx.fillStyle = "#6ee7ff";
+    ctx.beginPath();
+    ctx.moveTo(14, 0); ctx.lineTo(-4, -9); ctx.lineTo(-4, 9);
+    ctx.closePath(); ctx.fill();
+    ctx.rotate(-ang);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("出口", 0, 0);
+    ctx.restore();
+    return;
+  }
+
+  // 光柱
+  const beamGrad = ctx.createLinearGradient(0, cy - 110, 0, cy + 10);
+  beamGrad.addColorStop(0, "rgba(110,231,255,0)");
+  beamGrad.addColorStop(1, onExit ? "rgba(110,231,255,0.55)" : "rgba(110,231,255,0.35)");
+  ctx.fillStyle = beamGrad;
+  ctx.fillRect(cx - 16, cy - 110, 32, 120);
+
+  // 地面光圈（呼吸脈動）
+  const pulse = 1 + Math.sin(t * 3.2) * 0.12;
+  for (const [r, alpha, w] of [[30, 0.25, 7], [22, 0.9, 3]]) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 14, r * pulse, r * 0.42 * pulse, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(110,231,255,${alpha})`;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 14, 18 * pulse, 8 * pulse, 0, 0, Math.PI * 2);
+  ctx.fillStyle = onExit ? "rgba(180,245,255,0.75)" : "rgba(110,231,255,0.45)";
+  ctx.fill();
+
+  // 旋轉光點
+  ctx.fillStyle = "#d9f7ff";
+  for (let i = 0; i < 6; i++) {
+    const a = t * 2.4 + i * (Math.PI / 3);
+    const sx = cx + Math.cos(a) * 24;
+    const sy = cy - 6 - ((t * 26 + i * 15) % 64);
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(a));
+    ctx.beginPath(); ctx.arc(sx, sy, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // 浮動牌子
+  const label = onExit ? "站在出口，按「離開小世界」" : "出口・回大世界";
+  ctx.font = "bold 15px sans-serif";
+  const tw = ctx.measureText(label).width;
+  const bw = tw + 22, bh = 28;
+  const bx = Math.max(4, Math.min(canvas.width - bw - 4, cx - bw / 2));
+  const by = Math.max(4, cy - 128 + Math.sin(t * 2.6) * 4);
+  ctx.fillStyle = onExit ? "rgba(8,90,120,0.95)" : "rgba(20,30,60,0.88)";
+  ctx.strokeStyle = "#6ee7ff"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 14); else ctx.rect(bx, by, bw, bh);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(label, bx + bw / 2, by + bh / 2 + 1);
+
+  // 牌子下方小箭頭
+  ctx.fillStyle = "#6ee7ff";
+  ctx.beginPath();
+  ctx.moveTo(cx - 7, by + bh + 2);
+  ctx.lineTo(cx + 7, by + bh + 2);
+  ctx.lineTo(cx, by + bh + 12);
+  ctx.closePath(); ctx.fill();
+
+  ctx.restore();
+}
+
 let lastDrawMapTime = 0;
 function drawMap(currentZ) {
   if (typeof userId === "undefined" || !userId) return;
@@ -1418,6 +1546,9 @@ function drawMap(currentZ) {
 
   // 💥 打擊感：粒子、掉落飛行、稀有光柱、受傷紅閃
   if (typeof drawCombatFx === "function") drawCombatFx(cz);
+
+  // 小世界出口標示（光圈＋光柱＋牌子，畫面外有邊緣箭頭）
+  drawSmallWorldExitMarker(cz);
 
   if (isPlacementMode() && placementHover) {
     const { gx, gy } = placementHover;
