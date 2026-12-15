@@ -255,6 +255,7 @@ require("db.php");
 	  <button id="sellBlockBtn">💰 賣出土地 (+50金幣)</button>
 	  <button id="buildTileBtn" style="display:none;">🏗️ 建造第一級地形</button>
 	  <button id="buildTile2Btn" style="display:none;">🏗️ 建造第二級地形</button>
+	  <button id="buildAutoBtn" style="display:none;">🧪 測試型地形</button>
 	  <button id="placeItemBtn" style="display:none">📦 放置道具</button>
 	  <button id="reclaimItemBtn" style="display:none">♻️ 收回道具</button>
 	  <button id="createSpawnBtn" style="display: none;">⚠️ 建立生怪點</button>
@@ -412,6 +413,7 @@ require("db.php");
   const scripts = [
     "../game/socket.io/socket.io.js",
     "func.js",
+    "func_autotile.js?v="+ Date.now(),
     "func_draw.js?v="+ Date.now(),
     "game.js?v="+ Date.now(),
     "func_player.js?v="+ Date.now(),

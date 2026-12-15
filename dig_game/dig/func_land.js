@@ -4,6 +4,7 @@ const MODE = {
   SELL: "sell",
   BUILD_L1: "build_l1",
   BUILD_L2: "build_l2",
+  BUILD_AUTO: "build_auto", // 測試型地形（autotile，存第二層）
   RECLAIM: "reclaim",
   PLACE: "place",
   CAST_MAGIC: "cast_magic"  // 🆕 新增
@@ -131,6 +132,10 @@ build2Btn.onclick = () => {
 	openTileSelectorForBrush(TILESETS_LEVEL2, 2);  // 第二層筆刷
   }
 };
+buildAutoBtn.onclick = () => {
+  startMode(MODE.BUILD_AUTO);
+  openTileSelectorForBrush([], 2, true); // 測試型地形：只有自動・水域/地面
+};
 reclaimItemBtn.onclick = () => {
   startMode(MODE.RECLAIM);
   appendMessage("🟧 收回模式：在地圖上點選要收回道具的格子（ESC/右鍵可取消）。");
@@ -139,6 +144,18 @@ reclaimItemBtn.onclick = () => {
 };
 
 
+
+// 拖曳塗抹：建造模式按住滑鼠移動，連續建造（autotile 尤其需要）
+let dragPainting = false;
+let dragLastCell = "";
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  if (currentMode === MODE.BUILD_L1 || currentMode === MODE.BUILD_L2 || currentMode === MODE.BUILD_AUTO) {
+    dragPainting = true;
+    dragLastCell = "";
+  }
+});
+window.addEventListener("mouseup", () => { dragPainting = false; });
 
 // mousemove：更新高亮框
 canvas.addEventListener("mousemove", (e) => {
@@ -150,6 +167,13 @@ canvas.addEventListener("mousemove", (e) => {
   const gz = Math.trunc(player?.z ?? 0);
 
   placementHover = { gx, gy, gz };
+  if (dragPainting && (currentMode === MODE.BUILD_L1 || currentMode === MODE.BUILD_L2 || currentMode === MODE.BUILD_AUTO)) {
+    const cellKey = gx + "," + gy + "," + gz;
+    if (cellKey !== dragLastCell) {
+      dragLastCell = cellKey;
+      handleLandAction(gx, gy, gz);
+    }
+  }
   if (typeof drawMap === "function") drawMap();
 });
 
@@ -210,7 +234,7 @@ document.addEventListener("pointerdown", onOutsidePointerDown, { passive: true }
 
 
 
-function openTileSelectorForBrush(tilesetList, level = 1) {
+function openTileSelectorForBrush(tilesetList, level = 1, autoOnly = false) {
   const tileCanvas = document.getElementById("tileCanvas");
   const ctx = tileCanvas.getContext("2d");
   const tileSelector = document.getElementById("tileSelector");
@@ -218,16 +242,18 @@ function openTileSelectorForBrush(tilesetList, level = 1) {
 
   const isLevel1 = (level === 1);
   const lastSrc = isLevel1 ? lastTileSelection.level1 : lastTileSelection.level2;
-  let currentImgSrc = tilesetList.find(t => t.src === lastSrc)?.src || tilesetList[0].src;
+  let currentImgSrc = tilesetList.find(t => t.src === lastSrc)?.src || tilesetList[0]?.src || "";
   const img = new Image();
 
   let hoverX = 0, hoverY = 0;
   let hoverStep = 0.5;
+  let autotileSrc = null; // 非 null 表示目前在自動地形選單
+  let hoverKind = -1;
 
   function drawBase() {
-    if (tileCanvas.width < img.width || tileCanvas.height < img.height) {
-      tileCanvas.width = img.width; tileCanvas.height = img.height;
-    }
+    // 最下面固定留一排空白：選空白格蓋下去 = 刪除該層地形（原設計）
+    tileCanvas.width = img.width;
+    tileCanvas.height = img.height + TILE_SIZE;
     ctx.clearRect(0, 0, tileCanvas.width, tileCanvas.height);
     ctx.drawImage(img, 0, 0);
   }
@@ -252,14 +278,51 @@ function openTileSelectorForBrush(tilesetList, level = 1) {
     ctx.fillText(`${hoverX}, ${hoverY} (${hoverStep})`, px + 4, py + 14);
     ctx.restore();
   }
-  function render() { drawBase(); drawGrid(); drawHoverBox(); }
+  function renderAutotile() {
+    const count = Autotile.kindCount(autotileSrc);
+    const cols = 4, cell = 96, labelH = 18;
+    const rows = Math.ceil(count / cols);
+    tileCanvas.width = cols * cell;
+    tileCanvas.height = rows * (cell + labelH);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, tileCanvas.width, tileCanvas.height);
+    for (let k = 0; k < count; k++) {
+      const x = (k % cols) * cell, y = Math.floor(k / cols) * (cell + labelH);
+      Autotile.drawPreview(ctx, img, autotileSrc, k, x, y);
+      ctx.strokeStyle = k === hoverKind ? "rgba(0,120,255,0.95)" : "rgba(0,0,0,0.2)";
+      ctx.lineWidth = k === hoverKind ? 3 : 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+      ctx.fillStyle = "#222";
+      ctx.font = "13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(Autotile.kindDef(autotileSrc, k).name, x + cell / 2, y + cell + 14);
+      ctx.textAlign = "left";
+    }
+  }
+  function render() {
+    if (autotileSrc) { renderAutotile(); return; }
+    drawBase(); drawGrid(); drawHoverBox();
+  }
   function drawImage() { img.src = currentImgSrc; img.onload = render; }
 
   tileTabs.innerHTML = "";
+  if (autoOnly && window.Autotile) {
+    Autotile.sheetsForZ(Math.trunc(player?.z ?? 0)).forEach(sheet => {
+      const btn = document.createElement("button");
+      btn.textContent = "自動・" + sheet.name;
+      btn.onclick = () => {
+        autotileSrc = sheet.src;
+        currentImgSrc = sheet.src;
+        drawImage();
+      };
+      tileTabs.appendChild(btn);
+    });
+  }
   tilesetList.forEach(tileset => {
     const btn = document.createElement("button");
     btn.textContent = tileset.name;
     btn.onclick = () => {
+      autotileSrc = null;
       currentImgSrc = tileset.src;
       if (isLevel1) lastTileSelection.level1 = currentImgSrc; else lastTileSelection.level2 = currentImgSrc;
       drawImage();
@@ -267,6 +330,11 @@ function openTileSelectorForBrush(tilesetList, level = 1) {
     tileTabs.appendChild(btn);
   });
 
+  if (autoOnly && window.Autotile) {
+    const sheet = Autotile.sheetsForZ(Math.trunc(player?.z ?? 0))[0];
+    autotileSrc = sheet.src;
+    currentImgSrc = sheet.src;
+  }
   drawImage();
   tileSelector.style.left = "980px";
   tileSelector.style.top = "20px";
@@ -276,6 +344,15 @@ function openTileSelectorForBrush(tilesetList, level = 1) {
 
   tileCanvas.onmousemove = e => {
     const rect = tileCanvas.getBoundingClientRect();
+    if (autotileSrc) {
+      const cell = 96, labelH = 18, cols = 4;
+      const cx = Math.floor((e.clientX - rect.left) / cell);
+      const cy = Math.floor((e.clientY - rect.top) / (cell + labelH));
+      const k = cy * cols + cx;
+      hoverKind = (cx >= 0 && cx < cols && k < Autotile.kindCount(autotileSrc)) ? k : -1;
+      render();
+      return;
+    }
     const rawX = (e.clientX - rect.left) / TILE_SIZE;
     const rawY = (e.clientY - rect.top) / TILE_SIZE;
     hoverStep = e.altKey ? 1 : 0.5;
@@ -286,6 +363,13 @@ function openTileSelectorForBrush(tilesetList, level = 1) {
 
 
   tileCanvas.onclick = () => {
+    if (autotileSrc) {
+      if (hoverKind < 0) return;
+      buildBrush = { level, img: autotileSrc, tileX: hoverKind, tileY: -1 };
+      appendMessage("🖌️ 已選自動地形：" + Autotile.kindDef(autotileSrc, hoverKind).name +
+        "（在地圖上按住拖曳連續建造）");
+      return;
+    }
     buildBrush = { level, img: currentImgSrc, tileX: hoverX, tileY: hoverY };
     appendMessage(`🖌️ 已選${isLevel1 ? "一階" : "二階"}筆刷`);
   };
@@ -329,7 +413,8 @@ async function buildTileAt(x, y, z, brush) {
     // 更新 builtTiles（原本的）
     // =============================
     if (!builtTiles.has(key)) builtTiles.set(key, {});
-    builtTiles.get(key)[levelKey] = {
+    if (result.img === "__clear__") delete builtTiles.get(key)[levelKey];
+    else builtTiles.get(key)[levelKey] = {
       img: result.img,
       tileX: result.tileX,
       tileY: result.tileY,
@@ -376,8 +461,15 @@ socket.on("tile_built", (data) => {
     passable: Number(data.passable ?? 1)
   };
 
+  // autotile（tileY=-1）通行以本地表為準，不被廣播的預設值蓋掉
+  if (tileInfo.tileY === -1 && window.Autotile) {
+    const def = Autotile.kindDef(tileInfo.img, tileInfo.tileX);
+    if (def) tileInfo.passable = def.passable;
+  }
+
   const level = Number(data.level);
   const cell = builtTiles.get(key);
+  if (data.img === "__clear__") delete cell["level" + level];
   if (level === 1) {
     cell.level1 = tileInfo;
   } else if (level === 2) {
@@ -771,7 +863,7 @@ async function handleLandAction(gx, gy, gz) {
     } else if (currentMode === MODE.SELL) {
       await sellBlock(gx, gy, gz);
 
-    } else if (currentMode === MODE.BUILD_L1 || currentMode === MODE.BUILD_L2) {
+    } else if (currentMode === MODE.BUILD_L1 || currentMode === MODE.BUILD_L2 || currentMode === MODE.BUILD_AUTO) {
       const needLevel = (currentMode === MODE.BUILD_L1) ? 1 : 2;
       if (!buildBrush || buildBrush.level !== needLevel) {
         appendMessage("⚠️ 尚未選筆刷，請在右側選擇地形。");

@@ -134,11 +134,38 @@ if (!$canBuild) {
 }
 // ==========================================
 
+
+// ---- autotile（自動地形 tileY=-1）通行判定，與 dig/func_autotile.js 同步 ----
+function autotile_passable($img, $kind) {
+    $kind = (int)$kind;
+    if (preg_match('/_A1\.png$/', $img)) {
+        // A1 水域種類順序與 func_autotile.js 的 A1_DEFS 相同
+        $table = [
+            'img/tilesets/Outside_A1.png' => [3, 3, 3, 3, 3, 3],
+            'img/tilesets/Inside_A1.png'  => [3, 3, 3, 3, 3, 3],
+        ];
+        return $table[$img][$kind] ?? null;
+    }
+    if (preg_match('/_A2\.png$/', $img)) {
+        if ($kind < 0 || $kind >= 32) return null;
+        $blocked = [
+            'img/tilesets/Outside_A2.png' => [6, 14, 21, 22, 29, 30],
+            'img/tilesets/Inside_A2.png'  => [4, 7, 12, 15, 20, 23, 28, 30, 31],
+        ];
+        return in_array($kind, $blocked[$img] ?? [], true) ? 0 : 1;
+    }
+    return null;
+}
+
 // ---- 3. 檢查 Passable (通用邏輯) ----
 $tileXInt = (int)floor($tileX);
 $tileYInt = (int)floor($tileY);
 $passable = 1;
 
+if ((int)$tileY === -1) {
+    $ap = autotile_passable($img, $tileX);
+    if ($ap !== null) $passable = $ap;
+} else {
 $q = $mysqli->prepare("SELECT passable FROM mined_tile WHERE img = ? AND tileX = ? AND tileY = ? LIMIT 1");
 $q->bind_param("sii", $img, $tileXInt, $tileYInt);
 $q->execute();
@@ -147,6 +174,7 @@ if ($row = $r->fetch_assoc()) {
     $passable = (int)$row['passable'];
 }
 $q->close();
+}
 
 // ---- 4. 如果內容相同 → 不更新 (直接回傳成功) ----
 $existingOro = $found[$targetCol] ?? '';

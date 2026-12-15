@@ -422,6 +422,11 @@ function drawBuiltTile(gx, gy, dx, dy, key3, cz, phase = "below") {
     }
 
     loadImage(info.img, img => {
+      if (window.Autotile && Autotile.isAutotile(info)) {
+        Autotile.drawCell(ctx, img, info, gx, gy, cz, level,
+          dx * TILE_SIZE, dy * TILE_SIZE);
+        return;
+      }
       ctx.drawImage(
         img,
         (info.tileX || 0) * TILE_SIZE,

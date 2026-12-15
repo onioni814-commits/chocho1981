@@ -226,6 +226,7 @@ if (!in_array((int)$_SESSION['n_login'], $ADMIN_USER_IDS, true)) {
   <button id="sellBlockBtn" type="button">賣出土地（+50金幣）</button>
   <button id="buildTileBtn" type="button" style="display:none;">建造第一級地形</button>
   <button id="buildTile2Btn" type="button" style="display:none;">建造第二級地形</button>
+  <button id="buildAutoBtn" type="button" style="display:none;">測試型地形</button>
   <button id="placeItemBtn" type="button" style="display:none;">放置道具</button>
   <button id="reclaimItemBtn" type="button" style="display:none;">收回道具</button>
   <button id="createSpawnBtn" type="button" style="display:none;">建立生怪點</button>
@@ -329,6 +330,7 @@ if (!in_array((int)$_SESSION['n_login'], $ADMIN_USER_IDS, true)) {
   const scripts = [
     "../game/socket.io/socket.io.js",
     "func.js",
+    "func_autotile.js?v=" + Date.now(),
     "func_draw.js?v=" + Date.now(),
     "game.js?v=" + Date.now(),
     "func_player.js?v=" + Date.now(),

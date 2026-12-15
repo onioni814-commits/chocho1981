@@ -386,6 +386,7 @@ const buyBtn = document.getElementById("buyBlockBtn");
 const sellBtn = document.getElementById("sellBlockBtn");
 const buildBtn = document.getElementById("buildTileBtn");
 const build2Btn = document.getElementById("buildTile2Btn");
+const buildAutoBtn = document.getElementById("buildAutoBtn");
 const ownerInfo = document.getElementById("ownerInfo");
 const placeItemBtn = document.getElementById("placeItemBtn");
 const reclaimItemBtn = document.getElementById("reclaimItemBtn");
@@ -396,7 +397,7 @@ const recruitEnhanceBtn = document.getElementById("recruitEnhanceBtn");
 
 
 function hideContextMenuButtons() {
-  [buyBtn, sellBtn, buildBtn, build2Btn, placeItemBtn, reclaimItemBtn, ownerInfo,
+  [buyBtn, sellBtn, buildBtn, build2Btn, buildAutoBtn, placeItemBtn, reclaimItemBtn, ownerInfo,
    spawnBtn, recruitMerchantBtn, recruitForgeBtn, recruitEnhanceBtn].forEach(el => {
     el.style.display = "none";
   });
@@ -559,6 +560,7 @@ function openContextMenuAt(gxPos, gyPos, gzPos, pageX, pageY) {
   sellBtn.style.display = "block";
   buildBtn.style.display = "block";
   build2Btn.style.display = "block";
+  if (buildAutoBtn) buildAutoBtn.style.display = "block";
   placeItemBtn.style.display = "block"; 
   reclaimItemBtn.style.display = "block";
 
@@ -847,10 +849,17 @@ function updateBuiltTiles(data) {
 
     const tile = builtTiles.get(key);
 
+    // autotile（tileY=-1）通行以本地表為準，後端查不到表時不會誤判可通行
+    let p = passable;
+    if (Number(tileY) === -1 && window.Autotile) {
+      const def = Autotile.kindDef(img, tileX);
+      if (def) p = def.passable;
+    }
+
     if (level === 1) {
-      tile.level1 = { tileX, tileY, img, passable };
+      tile.level1 = { tileX, tileY, img, passable: p };
     } else if (level === 2) {
-      tile.level2 = { tileX, tileY, img, passable };
+      tile.level2 = { tileX, tileY, img, passable: p };
     }
   });
 

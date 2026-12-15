@@ -29,12 +29,36 @@ if (!$user_id || !$item_id || $count <= 0) {
  *  ========================= */
 if (!defined('DEFAULT_ALLOW_IF_UNKNOWN')) define('DEFAULT_ALLOW_IF_UNKNOWN', true);
 
+
+// ---- autotile（自動地形 tileY=-1）通行判定，與 dig/func_autotile.js 同步 ----
+function autotile_passable($img, $kind) {
+    $kind = (int)$kind;
+    if (preg_match('/_A1\.png$/', $img)) {
+        // A1 水域種類順序與 func_autotile.js 的 A1_DEFS 相同
+        $table = [
+            'img/tilesets/Outside_A1.png' => [3, 3, 3, 3, 3, 3],
+            'img/tilesets/Inside_A1.png'  => [3, 3, 3, 3, 3, 3],
+        ];
+        return $table[$img][$kind] ?? null;
+    }
+    if (preg_match('/_A2\.png$/', $img)) {
+        if ($kind < 0 || $kind >= 32) return null;
+        $blocked = [
+            'img/tilesets/Outside_A2.png' => [6, 14, 21, 22, 29, 30],
+            'img/tilesets/Inside_A2.png'  => [4, 7, 12, 15, 20, 23, 28, 30, 31],
+        ];
+        return in_array($kind, $blocked[$img] ?? [], true) ? 0 : 1;
+    }
+    return null;
+}
+
 function lookup_passable(mysqli $mysqli, array $tile): ?int {
   $img   = isset($tile['img']) ? trim((string)$tile['img']) : null;
   $tileX = isset($tile['tileX']) ? (int)$tile['tileX'] : null;
   $tileY = isset($tile['tileY']) ? (int)$tile['tileY'] : null;
 
   if ($img === null || $tileX === null || $tileY === null) return null;
+  if ($tileY === -1) return autotile_passable($img, $tileX);
 
   $stmt = $mysqli->prepare("SELECT passable FROM mined_tile WHERE img = ? AND tileX = ? AND tileY = ? LIMIT 1");
   $stmt->bind_param("sii", $img, $tileX, $tileY);

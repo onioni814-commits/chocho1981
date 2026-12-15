@@ -614,7 +614,7 @@
   };
 
   // 地形筆刷選擇：空白格線＋座標小字，不顯示圖塊圖片；選取邏輯與原版相同
-  window.openTileSelectorForBrush = function (tilesetList, level) {
+  window.openTileSelectorForBrush = function (tilesetList, level, autoOnly) {
     level = level || 1;
     var tileCanvas = document.getElementById("tileCanvas");
     var tctx = tileCanvas.getContext("2d");
@@ -622,11 +622,31 @@
     var tileTabs = document.getElementById("tileTabs");
     var isLevel1 = level === 1;
     var lastSrc = isLevel1 ? lastTileSelection.level1 : lastTileSelection.level2;
-    var currentImgSrc = (tilesetList.filter(function (t) { return t.src === lastSrc; })[0] || tilesetList[0]).src;
+    var currentImgSrc = ((tilesetList.filter(function (t) { return t.src === lastSrc; })[0] || tilesetList[0]) || {}).src || "";
     var hoverX = 0, hoverY = 0, hoverStep = 0.5;
+    var autotileSrc = null, hoverKind = -1;
     var cols = 8, rows = 13; // 原 tileCanvas 384x624；圖片較大時依實際尺寸擴充
 
     function render() {
+      if (autotileSrc && window.Autotile) {
+        var count = Autotile.kindCount(autotileSrc);
+        var acols = 4, cellW = 120, cellH = 36;
+        tileCanvas.width = acols * cellW;
+        tileCanvas.height = Math.ceil(count / acols) * cellH;
+        tctx.fillStyle = "#fff";
+        tctx.fillRect(0, 0, tileCanvas.width, tileCanvas.height);
+        tctx.font = "14px " + FONT;
+        tctx.textAlign = "center"; tctx.textBaseline = "middle";
+        for (var k = 0; k < count; k++) {
+          var x = (k % acols) * cellW, y = Math.floor(k / acols) * cellH;
+          tctx.strokeStyle = k === hoverKind ? "#2f5496" : "#d2d2d2";
+          tctx.lineWidth = k === hoverKind ? 2 : 1;
+          tctx.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH - 1);
+          tctx.fillStyle = "#222";
+          tctx.fillText(Autotile.kindDef(autotileSrc, k).name, x + cellW / 2, y + cellH / 2);
+        }
+        return;
+      }
       tileCanvas.width = cols * TILE_SIZE;
       tileCanvas.height = rows * TILE_SIZE;
       tctx.fillStyle = "#fff";
@@ -654,7 +674,7 @@
       var img = new Image();
       img.onload = function () {
         cols = Math.max(8, Math.ceil(img.naturalWidth / TILE_SIZE));
-        rows = Math.max(13, Math.ceil(img.naturalHeight / TILE_SIZE));
+        rows = Math.ceil(img.naturalHeight / TILE_SIZE) + 1; // 最下面一排空白=刪除地形
         render();
       };
       img.onerror = render;
@@ -663,13 +683,14 @@
 
     tileTabs.innerHTML = "";
     var label = document.createElement("span");
-    label.textContent = (isLevel1 ? "第一層地形 " : "第二層地形 ") + "圖號：";
+    label.textContent = autoOnly ? "測試型地形：" : (isLevel1 ? "第一層地形 " : "第二層地形 ") + "圖號：";
     tileTabs.appendChild(label);
     tilesetList.forEach(function (tileset) {
       var btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = tileset.name + "（" + tileCode(tileset.src) + "）";
       btn.onclick = function () {
+        autotileSrc = null;
         currentImgSrc = tileset.src;
         if (isLevel1) lastTileSelection.level1 = currentImgSrc;
         else lastTileSelection.level2 = currentImgSrc;
@@ -678,17 +699,52 @@
       tileTabs.appendChild(btn);
     });
 
+    if (autoOnly && window.Autotile) {
+      Autotile.sheetsForZ(Math.trunc((window.player && player.z) || 0)).forEach(function (sheet) {
+        var abtn = document.createElement("button");
+        abtn.type = "button";
+        abtn.textContent = "自動・" + sheet.name;
+        abtn.onclick = function () {
+          autotileSrc = sheet.src;
+          currentImgSrc = sheet.src;
+          render();
+        };
+        tileTabs.appendChild(abtn);
+      });
+    }
+
+    if (autoOnly && window.Autotile) {
+      var sheet0 = Autotile.sheetsForZ(Math.trunc((window.player && player.z) || 0))[0];
+      autotileSrc = sheet0.src;
+      currentImgSrc = sheet0.src;
+    }
     tileSelector.style.display = "block";
     measure();
 
     tileCanvas.onmousemove = function (e) {
       var rect = tileCanvas.getBoundingClientRect();
+      if (autotileSrc && window.Autotile) {
+        var cx = Math.floor((e.clientX - rect.left) / 120);
+        var cy = Math.floor((e.clientY - rect.top) / 36);
+        var k = cy * 4 + cx;
+        hoverKind = (cx >= 0 && cx < 4 && k < Autotile.kindCount(autotileSrc)) ? k : -1;
+        render();
+        return;
+      }
       hoverStep = e.altKey ? 1 : 0.5;
       hoverX = Math.floor(((e.clientX - rect.left) / TILE_SIZE) / hoverStep) * hoverStep;
       hoverY = Math.floor(((e.clientY - rect.top) / TILE_SIZE) / hoverStep) * hoverStep;
       render();
     };
     tileCanvas.onclick = function () {
+      if (autotileSrc && window.Autotile) {
+        if (hoverKind < 0) return;
+        window.buildBrush = { level: level, img: autotileSrc, tileX: hoverKind, tileY: -1 };
+        if (typeof appendMessage === "function") {
+          appendMessage("已選自動地形：" + Autotile.kindDef(autotileSrc, hoverKind).name);
+        }
+        return;
+      }
       window.buildBrush = { level: level, img: currentImgSrc, tileX: hoverX, tileY: hoverY };
       if (typeof appendMessage === "function") {
         appendMessage("已選" + (isLevel1 ? "一階" : "二階") + "筆刷：" +
