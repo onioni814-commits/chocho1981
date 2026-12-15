@@ -1552,12 +1552,42 @@ async function handleMonsterDrops(monster, userId) {
     }))
   ];
   if (lootDrops.length > 0) {
-    const chunkId = getChunkId(monster.x, monster.y, monster.z ?? 0);
-    gameNamespace.to(chunkId).emit("monster_loot", {
-      x: monster.x, y: monster.y, z: monster.z ?? 0,
-      monsterName: monster.name,
-      drops: lootDrops
-    });
+    const lootPos = { x: monster.x, y: monster.y, z: monster.z ?? 0 };
+
+    // 稀有光柱只廣播「這裡出了稀有物」，不帶道具名稱、數量與得主，
+    // 免得附近玩家從封包內容看出是誰撿到什麼。
+    if (lootDrops.some(d => d.rare)) {
+      const chunkId = getChunkId(monster.x, monster.y, monster.z ?? 0);
+      gameNamespace.to(chunkId).emit("monster_loot", {
+        ...lootPos,
+        beamOnly: true,
+        drops: [{ rare: true }]
+      });
+    }
+
+    // 掉落明細只送給得主本人（道具飛行、浮字、音效都只有本人看得到）。
+    const dropsByUser = {};
+    for (const d of lootDrops) {
+      if (!dropsByUser[d.userId]) dropsByUser[d.userId] = [];
+      dropsByUser[d.userId].push(d);
+    }
+    for (const [targetUserId, userDrops] of Object.entries(dropsByUser)) {
+      let targetSocket = userSockets.get(targetUserId)
+        || userSockets.get(Number(targetUserId))
+        || userSockets.get(String(targetUserId));
+      if (!targetSocket) {
+        for (const [, s] of gameNamespace.sockets) {
+          if (String(s.userId) === String(targetUserId)) { targetSocket = s; break; }
+        }
+      }
+      if (targetSocket) {
+        targetSocket.emit("monster_loot", {
+          ...lootPos,
+          monsterName: monster.name,
+          drops: userDrops
+        });
+      }
+    }
   }
 
   // 清空仇恨值
