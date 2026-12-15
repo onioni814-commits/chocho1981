@@ -68,9 +68,17 @@ async function preloadWorldFromDatabase() {
             "SELECT passable FROM mined_tile WHERE img=? AND tileX=? AND tileY=? LIMIT 1",
             [info.img, tx, ty]
           );
-          if (res.length > 0) {
+          if (ty === -1 && /_A[12]\.png$/.test(info.img)) {
+            const blocked = {
+              "img/tilesets/Outside_A2.png": [6, 14, 21, 22, 29, 30],
+              "img/tilesets/Inside_A2.png": [4, 7, 12, 15, 20, 23, 28, 30, 31]
+            };
+            const p = /_A1\.png$/.test(info.img) ? 3
+              : ((blocked[info.img] || []).includes(tx) ? 0 : 1);
+            tile["level" + level] = { ...(tile["level" + level] || {}), passable: p };
+          } else if (res.length > 0) {
             if (level === 1) tile.passable = Number(res[0].passable);
-            else tile.level2 = { ...(tile.level2 || {}), passable: Number(res[0].passable) };
+            else tile["level" + level] = { ...(tile["level" + level] || {}), passable: Number(res[0].passable) };
           }
         } catch {}
       };
@@ -294,7 +302,7 @@ function handleChunkLoading(socket, monsters, npcs) {
           const passable =
             level === 1
               ? (t?.passable ?? 1)
-              : (t?.level2?.passable ?? 1);
+              : (t?.["level" + level]?.passable ?? 1);
 
           tilesArr.push({
             x, y, z,
