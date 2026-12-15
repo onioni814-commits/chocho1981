@@ -15,86 +15,70 @@ let currentFps = 60;
 
 const animationMap = {};
 
+// 動畫圖片快取池：所有動畫共用同一份，避免每次播放重新下載
+const animImageCache = {};
+function getAnimImage(src) {
+  let img = animImageCache[src];
+  if (!img) {
+    img = new Image();
+    img.src = src;
+    animImageCache[src] = img;
+    // 提前解碼，第一下攻擊就不會卡在圖片解碼
+    if (img.decode) img.decode().catch(() => {});
+  }
+  return img;
+}
+
 fetch("get_animations.php")
   .then(res => res.json())
   .then(data => {
+    if (!Array.isArray(data)) return;
     data.forEach(anim => {
       animationMap[anim.name] = anim;
+      // ✅ 預載：進遊戲就先把動畫圖下載好，
+      // 不然第一次攻擊才下載，圖還沒到動畫就播完了（第一下沒動畫的主因）
+      if (anim.image) getAnimImage(anim.image);
     });
-  });
+  })
+  .catch(() => {});
 
 
 // type: "player" = 玩家攻擊怪物, "monster" = 怪物攻擊玩家
+// 同一格短時間內重複觸發只播一次（點擊與伺服器通知會各觸發一次）
+const hitEffectDedupe = new Map();
 function triggerHitEffect(gx, gy, gz = 0, type = "player", attackType = "normal", attackAnim = null) {
   const cz = Number.isFinite(gz) ? gz : (Number.isFinite(player?.z) ? player.z : 0);
   const now = Date.now();
+  const key = `${type},${gx},${gy},${cz}`;
+  if (now - (hitEffectDedupe.get(key) || 0) < 200) return;
+  hitEffectDedupe.set(key, now);
+  if (hitEffectDedupe.size > 200) hitEffectDedupe.clear();
 
-  if (type === "player") {
-    if (now - lastPlayerHitTime < 300) return; // 冷卻時間
-    playerHitEffect = { gx, gy, gz: cz, time: now, attackType, attackAnim };
-    lastPlayerHitTime = now;
-  } else if (type === "monster") {
-    if (now - lastMonsterHitTime < 300) return; // 冷卻時間
-    monsterHitEffect = { gx, gy, gz: cz, time: now, attackAnim };
-    lastMonsterHitTime = now;
+  if (type === "monster") {
+    playAnimationByName(attackAnim || "claw", gx, gy, cz);
+    return;
   }
+  if (attackType === "magic") return; // 魔法有投射物動畫，不另外播斬擊
+  let animName = attackAnim || "slash";
+  if (!attackAnim && player.equippedAnims) {
+    for (const anim of Object.values(player.equippedAnims)) { animName = anim; break; }
+  }
+  playAnimationByName(animName, gx, gy, cz);
 }
 
 
 
 function drawHitAnimations(currentZ) {
-  const cz = Number.isFinite(currentZ) ? currentZ : (Number.isFinite(player?.z) ? player.z : 0);
-  const now = Date.now();
-
-  // 玩家攻擊動畫
-  if (playerHitEffect && now - playerHitEffect.time < 300) {
-    const hz = Number.isFinite(playerHitEffect.gz) ? playerHitEffect.gz : cz;
-    if (hz === cz) {
-      // 如果 triggerHitEffect 有指定動畫就用它，否則再依裝備決定
-      let animName = playerHitEffect.attackAnim || "slash";
-
-      if (!playerHitEffect.attackAnim && player.equippedAnims) {
-        for (const [itemId, anim] of Object.entries(player.equippedAnims)) {
-          animName = anim;
-          break;
-        }
-      }
-
-      if (playerHitEffect.attackType !== "magic") {
-        playAnimationByName(animName, playerHitEffect.gx, playerHitEffect.gy, hz);
-      }
-    }
-    playerHitEffect = null;
-  }
-
-  // 怪物攻擊動畫
-  if (monsterHitEffect && now - monsterHitEffect.time < 300) {
-    const hz = Number.isFinite(monsterHitEffect.gz) ? monsterHitEffect.gz : cz;
-    const animName = monsterHitEffect.attackAnim || "claw";
-    if (hz === cz) {
-      playAnimationByName(animName, monsterHitEffect.gx, monsterHitEffect.gy, hz);
-    }
-    monsterHitEffect = null;
-  }
+  // 已改為 triggerHitEffect 直接播放，此函式保留相容舊呼叫點
 }
 
-
-// 在最外層新增快取池
-const animImageCache = {};
 
 function playAnimationByName(name, gx, gy, gz) {
   const cfg = animationMap[name];
   if (!cfg) return;
 
   const cz = Number.isFinite(gz) ? gz : (Number.isFinite(player?.z) ? player.z : 0);
-
-  // ✅ 優化：如果快取有圖片就直接用，不要再 new Image()
-  let img = animImageCache[cfg.image];
-  if (!img) {
-    img = new Image();
-    img.src = cfg.image;
-    animImageCache[cfg.image] = img;
-  }
+  const img = getAnimImage(cfg.image);
 
   const payload = {
     name,
@@ -199,39 +183,35 @@ function removeAnimationsAt(gx, gy, gz = 0, animName = null) {
 function playProjectileAnimation(name, x1, y1, x2, y2, gz, speed = 10, onHit = null) {
   const cfg = animationMap[name];
   if (!cfg) {
-    console.error(`找不到動畫 ${name} 的設定！`);
+    // 設定還沒抓到或不存在：延遲結算命中，不要讓魔法打不出去
+    if (typeof onHit === "function") setTimeout(() => onHit(x2, y2, gz), 250);
     return;
   }
 
-  const img = new Image();
-  img.src = cfg.image;
-
-  img.onload = () => {
-    const payload = {
-      name,
-      image: img,
-      frameCount: cfg.frame_count,
-      frameDelay: cfg.frame_delay,
-      frameWidth: cfg.frame_width,
-      frameHeight: cfg.frame_height,
-      row: cfg.start_row,
-      startCol: cfg.start_col,
-      colsPerRow: cfg.cols_per_row,
-      repeat: true,
-      gx: x1,
-      gy: y1,
-      gz,
-      tx: x2, 
-      ty: y2,
-      speed,
-      progress: 0,
-      displayWidth: cfg.frame_width * cfg.scale,
-      displayHeight: cfg.frame_height * cfg.scale,
-      onHit // 命中回呼
-    };
-
-    playSpriteAnimation(payload);
-  };
+  // 用共用快取且立刻開始飛；圖若還沒載完，載完後自然出現，
+  // 命中時機不再被圖片下載速度左右
+  playSpriteAnimation({
+    name,
+    image: getAnimImage(cfg.image),
+    frameCount: cfg.frame_count,
+    frameDelay: cfg.frame_delay,
+    frameWidth: cfg.frame_width,
+    frameHeight: cfg.frame_height,
+    row: cfg.start_row,
+    startCol: cfg.start_col,
+    colsPerRow: cfg.cols_per_row,
+    repeat: true,
+    gx: x1,
+    gy: y1,
+    gz,
+    tx: x2,
+    ty: y2,
+    speed,
+    progress: 0,
+    displayWidth: cfg.frame_width * cfg.scale,
+    displayHeight: cfg.frame_height * cfg.scale,
+    onHit // 命中回呼
+  });
 }
 
 function playHitEffect(name,x, y, z) {
@@ -261,6 +241,9 @@ function drawSpriteAnimations(deltaTime = 16, currentZ, layer = "above") {
     const animLayer = anim.layer || "above";
     if (animLayer !== layer && animLayer !== "mid") continue;
 
+    // mid 圖層一幀會被畫兩次（下半+上半），時間只推進一次
+    const stepDelta = (animLayer === "mid" && layer === "above") ? 0 : deltaTime;
+
     // 已完成 → 移除
     if (anim.finished) {
       activeAnimations.splice(i, 1);
@@ -277,7 +260,7 @@ function drawSpriteAnimations(deltaTime = 16, currentZ, layer = "above") {
       }
 
       if (anim.totalDist > 0) {
-        const step = (anim.speed * (deltaTime / 1000)) / anim.totalDist;
+        const step = (anim.speed * (stepDelta / 1000)) / anim.totalDist;
         anim.progress = Math.min(anim.progress + step, 1);
 
         anim.fx = anim.gx + (anim.tx - anim.gx) * anim.progress;
@@ -309,7 +292,9 @@ function drawSpriteAnimations(deltaTime = 16, currentZ, layer = "above") {
     }
 
     // ====== 更新動畫幀 ======
-    anim.time += deltaTime;
+    // 圖還沒載完就先停在第一幀等它，不要把動畫播完才顯示
+    const imgReady = anim.image && anim.image.complete && anim.image.naturalWidth > 0;
+    if (imgReady) anim.time += stepDelta;
     if (anim.time >= anim.frameDelay) {
       anim.time -= anim.frameDelay;
       anim.frame++;
@@ -358,7 +343,7 @@ function drawSpriteAnimations(deltaTime = 16, currentZ, layer = "above") {
     }
 
     // === 分層繪製 ===
-    if (!anim.image || !anim.image.complete) continue;
+    if (!imgReady) continue;
     if (dw <= 0 || dh <= 0) continue;
 
     if (anim.layer === "mid") {
@@ -1370,8 +1355,13 @@ function scheduleDrawMap(currentZ) {
 }
 
 
+let lastDrawMapTime = 0;
 function drawMap(currentZ) {
   if (typeof userId === "undefined" || !userId) return;
+
+  const nowMs = performance.now();
+  const frameDelta = lastDrawMapTime ? Math.min(nowMs - lastDrawMapTime, 100) : 33;
+  lastDrawMapTime = nowMs;
 
   const cz = Number.isFinite(currentZ) ? currentZ : (Number.isFinite(player?.z) ? player.z : 0);
 
@@ -1409,7 +1399,7 @@ function drawMap(currentZ) {
     }
   }
 
-  drawSpriteAnimations(16, cz, "below");
+  drawSpriteAnimations(frameDelta, cz, "below");
   drawAllNpcs(cz);
   drawPlayers(cz);
   drawHitAnimations(cz);
@@ -1420,7 +1410,7 @@ function drawMap(currentZ) {
     drawBuiltTile(item.gx, item.gy, item.dx, item.dy, item.key3, cz, "above");
   }
 
-  drawSpriteAnimations(16, cz, "above");
+  drawSpriteAnimations(frameDelta, cz, "above");
   drawPlacementHoverOverlay(cz);
   drawHealBubbles(cz);
   drawMpBubbles(cz);

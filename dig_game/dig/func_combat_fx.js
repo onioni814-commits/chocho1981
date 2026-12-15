@@ -336,14 +336,17 @@
     hurtFlashUntil = Date.now() + 260;
   });
 
-  // 掉落：稀有光柱（大家看得到）+ 自己的掉落飛過來
+  // 掉落：稀有光柱是匿名廣播（大家看得到，但不知道掉什麼、掉給誰）；
+  // 道具明細伺服器只送給得主本人，飛行與浮字只有本人看得到。
   socket.on("monster_loot", function (d) {
     if (!d || !inView(d.x, d.y, d.z)) return;
+    if (d.beamOnly) {
+      beams.push({ x: d.x, y: d.y, z: Number(d.z || 0), start: Date.now() });
+      return;
+    }
     var mine = (d.drops || []).filter(function (dr) {
       return String(dr.userId) === String(selfId());
     });
-    var anyRare = (d.drops || []).some(function (dr) { return dr.rare; });
-    if (anyRare) beams.push({ x: d.x, y: d.y, z: Number(d.z || 0), start: Date.now() });
     if (!mine.length) return;
     mine.forEach(function (dr, i) {
       setTimeout(function () {

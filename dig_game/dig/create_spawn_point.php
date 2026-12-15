@@ -44,8 +44,11 @@ if (count($monsters) === 0) {
   exit;
 }
 
-// ✅ 檢查最近的重生點距離（可自行修改為支援 z 軸的版本）
-$nearest = getNearestSpawnDistance($mysqli, $x, $y, $z); // ← 若你的函式支援 z
+// ✅ 檢查最近的重生點距離：只在大世界（z=0）檢查。
+// 小世界座標從 (0,0) 附近開始算，若不分 z 會誤判太靠近大世界重生點，
+// 導致學生在自己小世界裡無法建立生怪點；在小世界死亡是傳回入口，
+// 本來就不需要防守重生點。
+$nearest = ($z === 0) ? getNearestSpawnDistance($mysqli, $x, $y, $z) : null;
 if (!is_null($nearest) && $nearest < 5) {
   echo json_encode(["success" => false, "message" => "此區太靠近重生點（距離 " . $nearest . "），無法放置妖魂"]);
   exit;
