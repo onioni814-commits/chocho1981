@@ -403,6 +403,31 @@ function isPassableAt(x, y, z) {
   return world.has(key); // 若你有更嚴謹的 DB 驗證，改成查 DB 的 isPassable(...)
 }
 
+// autotile（自動地形 tileY=-1）通行判定，與 dig/func_autotile.js、
+// dig/build_tile.php、dig/item_place.php 同步；改表時四處一起改。
+// 回傳 0/1，查不到種類回傳 null（呼叫端再走原本的 DB 查詢）。
+function autotilePassable(img, kind) {
+  kind = Math.trunc(Number(kind));
+  if (/_A1\.png$/.test(img)) {
+    // A1 水域種類順序與 func_autotile.js 的 A1_DEFS 相同，水域可通行、人物半透明（passable=3）
+    const table = {
+      "img/tilesets/Outside_A1.png": [3, 3, 3, 3, 3, 3],
+      "img/tilesets/Inside_A1.png": [3, 3, 3, 3, 3, 3],
+    };
+    const row = table[img];
+    return row && kind >= 0 && kind < row.length ? row[kind] : null;
+  }
+  if (/_A2\.png$/.test(img)) {
+    if (kind < 0 || kind >= 32) return null;
+    const blocked = {
+      "img/tilesets/Outside_A2.png": [6, 14, 21, 22, 29, 30],
+      "img/tilesets/Inside_A2.png": [4, 7, 12, 15, 20, 23, 28, 30, 31],
+    };
+    return (blocked[img] || []).includes(kind) ? 0 : 1;
+  }
+  return null;
+}
+
 function isOccupiedByPlayer(x, y, z) {
   return Object.values(players).some(p => p.x === x && p.y === y && p.z === z);
 }
@@ -2928,15 +2953,22 @@ gameNamespace.on('connection', (socket) => {
 	  const indexTileY = Math.trunc(rawTileY);
 
 	  // 查 passable（後端為真）
+	  // autotile（tileY=-1）不在 mined_tile 表裡，要先用 autotile 表判定，
+	  // 否則查不到會預設 1，廣播出去把池塘、柵欄變成可通行。
 	  let passable = 1;
-	  try {
-		const [rows] = await db.query(
-		  "SELECT passable FROM mined_tile WHERE img=? AND tileX=? AND tileY=? LIMIT 1",
-		  [img, indexTileX, indexTileY]
-		);
-		if (rows.length > 0) passable = Number(rows[0].passable);
-	  } catch (e) {
-		console.log("passable 查詢錯誤:", e);
+	  const ap = indexTileY === -1 ? autotilePassable(img, indexTileX) : null;
+	  if (ap !== null) {
+		passable = ap;
+	  } else {
+		try {
+		  const [rows] = await db.query(
+			"SELECT passable FROM mined_tile WHERE img=? AND tileX=? AND tileY=? LIMIT 1",
+			[img, indexTileX, indexTileY]
+		  );
+		  if (rows.length > 0) passable = Number(rows[0].passable);
+		} catch (e) {
+		  console.log("passable 查詢錯誤:", e);
+		}
 	  }
 
 	  // key
