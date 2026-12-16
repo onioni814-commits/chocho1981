@@ -411,7 +411,7 @@ function autotilePassable(img, kind) {
   if (/_A1\.png$/.test(img)) {
     // A1 水域種類順序與 func_autotile.js 的 A1_DEFS 相同，水域可通行、人物半透明（passable=3）
     const table = {
-      "img/tilesets/Outside_A1.png": [3, 3, 3, 3, 3, 3],
+      "img/tilesets/Outside_A1.png": [3, 3, 3, 3, 3, 3, 3, 3, 3, 0],
       "img/tilesets/Inside_A1.png": [3, 3, 3, 3, 3, 3],
     };
     const row = table[img];
