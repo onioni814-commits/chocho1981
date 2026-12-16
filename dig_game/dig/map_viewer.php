@@ -289,6 +289,7 @@ select {
 <canvas id="canvas" width="1200" height="800"></canvas>
 
 <script src="../game/socket.io/socket.io.js"></script>
+<script src="func_autotile.js"></script>
 <script>
 const authToken = <?= json_encode($_SESSION['token'] ?? null) ?>;
 
@@ -299,6 +300,8 @@ const hoverInfo = document.getElementById("hoverInfo");
 
 // 狀態變數
 let blocks = [];
+let builtTiles = new Map(); // autotile 鄰居判定用（func_autotile.js 讀這個全域）
+let builtTilesSource = null;
 let images = {};
 let offsetX = 0, offsetY = 0;
 let scale = 1.0;
@@ -422,8 +425,21 @@ async function preloadImages() {
     }));
     return Promise.all(promises);
 }
+// 把 blocks 的 oro1/oro2 整理成 builtTiles，讓 autotile 能查鄰居拼接
+function rebuildBuiltTiles() {
+    builtTiles = new Map();
+    for (let b of blocks) {
+        const cell = {};
+        try { if (b.oro1) cell.level1 = JSON.parse(b.oro1); } catch(e){}
+        try { if (b.oro2) cell.level2 = JSON.parse(b.oro2); } catch(e){}
+        if (cell.level1 || cell.level2) builtTiles.set(b.gx + "," + b.gy + "," + currentZ, cell);
+    }
+    builtTilesSource = blocks;
+}
+
 // 繪圖
 function draw() {
+    if (builtTilesSource !== blocks) rebuildBuiltTiles();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, canvas.width/2 + offsetX, canvas.height/2 + offsetY);
@@ -475,8 +491,8 @@ function drawBlock(b) {
     if (gx + tileSize < viewCenterX - halfWidth || gx > viewCenterX + halfWidth ||
         gy + tileSize < viewCenterY - halfHeight || gy > viewCenterY + halfHeight) return;
 
-    if (b.oro1) drawLayer(b.oro1, gx, gy);
-    if (b.oro2) drawLayer(b.oro2, gx, gy);
+    if (b.oro1) drawLayer(b.oro1, gx, gy, b, "level1");
+    if (b.oro2) drawLayer(b.oro2, gx, gy, b, "level2");
     
     if (highlightUserId && b.user_id === highlightUserId) {
         ctx.fillStyle = "rgba(139, 69, 19, 0.5)"; 
@@ -484,11 +500,16 @@ function drawBlock(b) {
     }
 }
 
-function drawLayer(oro, gx, gy) {
+function drawLayer(oro, gx, gy, b, level) {
     try {
         const o = JSON.parse(oro);
         const img = images[o.img];
         if (!img) return;
+        // autotile（tileY=-1）：依鄰居即時拼接，不能照一般格子切圖
+        if (window.Autotile && Autotile.isAutotile(o)) {
+            Autotile.drawCell(ctx, img, o, b.gx, b.gy, currentZ, level, gx, gy);
+            return;
+        }
         ctx.drawImage(img, o.tileX*tileSize, o.tileY*tileSize, tileSize, tileSize, gx, gy, tileSize, tileSize);
     } catch(e){}
 }
