@@ -73,7 +73,7 @@ async function preloadWorldFromDatabase() {
               "img/tilesets/Outside_A2.png": [6, 14, 21, 22, 29, 30],
               "img/tilesets/Inside_A2.png": [4, 7, 12, 15, 20, 23, 28, 30, 31]
             };
-            const p = /_A1\.png$/.test(info.img) ? 3
+            const p = /_A1\.png$/.test(info.img) ? (info.img.includes('Outside') && tx === 9 ? 0 : 3)
               : ((blocked[info.img] || []).includes(tx) ? 0 : 1);
             tile["level" + level] = { ...(tile["level" + level] || {}), passable: p };
           } else if (res.length > 0) {
