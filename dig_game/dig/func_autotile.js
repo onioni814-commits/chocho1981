@@ -23,7 +23,7 @@
     "img/tilesets/Inside_A2.png": [4, 7, 12, 15, 20, 23, 28, 30, 31]
   };
 
-  // A1 水域：只開放有完整岸邊的種類（深水、蓮葉、水草等覆蓋型之後再做）
+  // A1 水域：完整岸邊種類＋覆蓋型（深水、蓮葉、水草、枯木，透明處露第一層；瀑布為垂直拼接，之後再做）
   // blockX/blockY 為素材區左上角；animated 表示有 3 幀水面動畫（每幀右移 96px）
   var A1_DEFS = {
     "img/tilesets/Outside_A1.png": [
@@ -32,7 +32,11 @@
       { name: "水渠", bx: 384, by: 144, passable: 3 },
       { name: "池塘（泥土）", bx: 0, by: 288, passable: 3 },
       { name: "池塘（沙地）", bx: 0, by: 432, passable: 3 },
-      { name: "毒沼澤", bx: 384, by: 432, passable: 3 }
+      { name: "毒沼澤", bx: 384, by: 432, passable: 3 },
+      { name: "深水", bx: 0, by: 144, passable: 3 },
+      { name: "蓮葉", bx: 288, by: 0, passable: 3, animated: false },
+      { name: "水草", bx: 288, by: 144, passable: 3, animated: false },
+      { name: "枯木", bx: 672, by: 432, passable: 0, animated: false }
     ],
     "img/tilesets/Inside_A1.png": [
       { name: "水渠A", bx: 0, by: 0, passable: 3 },
@@ -65,7 +69,7 @@
     var list = A1_DEFS[img];
     if (!list || kind < 0 || kind >= list.length) return null;
     var d = list[kind];
-    return { name: d.name, bx: d.bx, by: d.by, animated: true, passable: d.passable };
+    return { name: d.name, bx: d.bx, by: d.by, animated: d.animated !== false, passable: d.passable };
   }
 
   function kindCount(img) {

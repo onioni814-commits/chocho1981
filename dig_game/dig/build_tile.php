@@ -141,7 +141,7 @@ function autotile_passable($img, $kind) {
     if (preg_match('/_A1\.png$/', $img)) {
         // A1 水域種類順序與 func_autotile.js 的 A1_DEFS 相同
         $table = [
-            'img/tilesets/Outside_A1.png' => [3, 3, 3, 3, 3, 3],
+            'img/tilesets/Outside_A1.png' => [3, 3, 3, 3, 3, 3, 3, 3, 3, 0],
             'img/tilesets/Inside_A1.png'  => [3, 3, 3, 3, 3, 3],
         ];
         return $table[$img][$kind] ?? null;
