@@ -1877,8 +1877,6 @@ gameNamespace.on('connection', (socket) => {
 		// 加入線上清單
 		onlineUsers.set(userId, name);
 
-		// 🔇 若在禁言中，登入時提醒解除時間
-		muteSystem.notifyIfMuted(socket);
 
 		// 廣播線上人數與名單給所有人 (這個通常還是全服廣播，因為是 UI 列表)
 		gameNamespace.emit('online_list', {
