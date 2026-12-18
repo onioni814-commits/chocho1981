@@ -114,7 +114,8 @@ function syncNeighborsToPlayer(socket, myUserId, myX, myY, myZ) {
         name: p.name,
         icon: p.icon, icon_num: p.icon_num,
         facing: p.facing, frame: p.frame,
-        hp: p.hp, max_hp: p.stats?.max_hp
+        hp: p.hp, max_hp: p.stats?.max_hp,
+        mount: p.mount || null
       });
     }
   }
@@ -1109,6 +1110,7 @@ function updateNpcMovement(npcs, onlinePlayers, world, isPassable, players, io) 
   }
 
   for (const [oldKey, npc] of npcs) {
+    if (npc.type === 'mount') continue; // 🐎 坐騎不自己移動
     const currentZ = npc.z ?? 0;
 
     // --- 預先處理寵物狀態 ---
@@ -1779,7 +1781,65 @@ gameNamespace.on('connection', (socket) => {
 		try { config = JSON.parse(npcEntry.message || "{}"); } catch(e){}
 		config.follow = follow ? 1 : 0;
 		npcEntry.message = JSON.stringify(config);
-	});
+	})
+
+	// 🐎 上馬/下馬（伺服器驗證：自己的馬、距離、上限一匹）
+	socket.on("toggle_mount", async ({ npc_id }) => {
+		const userId = socket.userId;
+		const player = players[userId];
+		if (!userId || !player) return;
+
+		const entry = Array.from(npcs.entries()).find(([, n]) => String(n.id) === String(npc_id));
+		if (!entry) { socket.emit("mount_error", { message: "找不到這匹馬" }); return; }
+		const [oldKey, npc] = entry;
+		if (npc.type !== 'mount') { socket.emit("mount_error", { message: "這不是坐騎" }); return; }
+		if (String(npc.user_id) !== String(userId)) { socket.emit("mount_error", { message: "這不是你的坐騎" }); return; }
+
+		let config = {};
+		try { config = JSON.parse(npc.message || "{}"); } catch (e) {}
+		const ridingThis = !!(player.mount && String(player.mount.id) === String(npc.id));
+
+		if (ridingThis) {
+			// 下馬：馬出現在玩家目前位置
+			config.riding = 0;
+			npc.message = JSON.stringify(config);
+			const ox = npc.x, oy = npc.y, oz = npc.z ?? 0;
+			npc.x = player.x; npc.y = player.y; npc.z = player.z ?? 0;
+			npcs.delete(oldKey);
+			npcs.set(`${npc.x},${npc.y},${npc.z}`, npc);
+			updateEntityLocation("n_" + npc.id, ox, oy, oz, npc.x, npc.y, npc.z);
+			player.mount = null;
+			db.query("UPDATE mined_npc SET message = ?, x = ?, y = ?, z = ? WHERE id = ?",
+				[npc.message, npc.x, npc.y, npc.z, npc.id]).catch(err => console.error("下馬存檔失敗", err));
+			io.of("/game").emit("npc_updated", npc);
+		} else {
+			if (player.mount) { socket.emit("mount_error", { message: "你已經在騎馬了，先下馬" }); return; }
+			const dist = Math.max(Math.abs(player.x - npc.x), Math.abs(player.y - npc.y));
+			if ((player.z ?? 0) !== (npc.z ?? 0) || dist > 2) {
+				socket.emit("mount_error", { message: "離馬太遠，走近一點再上馬" });
+				return;
+			}
+			config.riding = 1;
+			npc.message = JSON.stringify(config);
+			npc.x = player.x; npc.y = player.y; npc.z = player.z ?? 0;
+			player.mount = { id: npc.id, name: npc.name, img: npc.img, icon_x: npc.icon_x || 0, icon_y: npc.icon_y || 0 };
+			db.query("UPDATE mined_npc SET message = ?, x = ?, y = ?, z = ? WHERE id = ?",
+				[npc.message, npc.x, npc.y, npc.z, npc.id]).catch(err => console.error("上馬存檔失敗", err));
+			io.of("/game").emit("npc_updated", npc);
+		}
+
+		// 通知自己與附近玩家騎乘狀態
+		socket.emit("mount_update", { userId, mount: player.mount });
+		const chunkId = getChunkId(player.x, player.y, player.z ?? 0);
+		socket.to(chunkId).emit("mount_update", { userId, mount: player.mount });
+		socket.to(chunkId).emit("position_update", {
+			userId, x: player.x, y: player.y, z: player.z ?? 0,
+			name: player.name, icon: player.icon, icon_num: player.icon_num,
+			facing: player.facing, frame: player.frame,
+			hp: player.hp || 100, max_hp: player.stats?.max_hp || 100,
+			mount: player.mount
+		});
+	});;
 
 	  socket.on("gm_spawn_monster", ({ monsterId, x, y, z = 0, options = {} }) => {
 		// 檢查是否 GM
@@ -1851,6 +1911,19 @@ gameNamespace.on('connection', (socket) => {
 
 		// 建立玩家資料
 		players[userId] = createPlayer({ pos, name, stats });
+
+		// 🐎 還原騎乘狀態（坐騎 message 的 riding=1，重啟/重登都在）
+		players[userId].mount = null;
+		for (const npc of npcs.values()) {
+			if (npc.type !== 'mount' || String(npc.user_id) !== String(userId)) continue;
+			let cfg = {};
+			try { cfg = JSON.parse(npc.message || "{}"); } catch (e) {}
+			if (cfg.riding) {
+				players[userId].mount = { id: npc.id, name: npc.name, img: npc.img, icon_x: npc.icon_x || 0, icon_y: npc.icon_y || 0 };
+				npc.x = pos.x; npc.y = pos.y; npc.z = pos.z ?? 0;
+			}
+			break;
+		}
 		
 		// 傳送 userId 給 game.js
 		socket.emit("auth_success", { userId, name});
@@ -2298,6 +2371,9 @@ gameNamespace.on('connection', (socket) => {
 			atk = Math.floor(Math.random() * (stats.max_attack - stats.min_attack + 1)) + stats.min_attack;
 		}
 
+		// 🐎 騎乘中攻擊力 +10%（伺服器端計算，取整數）
+		if (player.mount) atk = Math.floor(atk * 1.1);
+
 		// 1. 玩家先造成傷害
 		monster.hp -= atk;
 
@@ -2584,7 +2660,8 @@ gameNamespace.on('connection', (socket) => {
 		icon: oldData.icon,
 		icon_num: oldData.icon_num,
 		facing: oldData.facing,
-		frame: oldData.frame
+		frame: oldData.frame,
+		mount: oldData.mount || null
 	  });
 	});
 
@@ -2609,7 +2686,8 @@ gameNamespace.on('connection', (socket) => {
 		icon: players[userId].icon,
 		icon_num: players[userId].icon_num,
 		facing,
-		frame
+		frame,
+		mount: players[userId].mount || null
 	  });
 	});
 
@@ -2678,7 +2756,8 @@ gameNamespace.on('connection', (socket) => {
 		facing: newFacing,
 		frame: newFrame,
 		hp: oldData.hp || 100,
-		max_hp: oldData.stats?.max_hp || 100
+		max_hp: oldData.stats?.max_hp || 100,
+		mount: oldData.mount || null
 	  });
 	});
 
@@ -3320,7 +3399,8 @@ gameNamespace.on('connection', (socket) => {
 						facing: p.facing,
 						frame: p.frame,
 						hp: p.hp,
-						max_hp: p.stats?.max_hp
+						max_hp: p.stats?.max_hp,
+						mount: p.mount || null
 					});
 				}
 			}
@@ -3496,7 +3576,8 @@ gameNamespace.on('connection', (socket) => {
 			facing: p.facing,
 			frame: p.frame,
 			hp: p.hp,
-			max_hp: p.stats?.max_hp
+			max_hp: p.stats?.max_hp,
+			mount: p.mount || null
 		  });
 		}
 	  }
@@ -3675,7 +3756,8 @@ gameNamespace.on("connection", (socket) => {
 		facing: p.facing || "down",
 		frame: p.frame || 1,
 		hp: p.hp ?? 100,
-		max_hp: p.stats?.max_hp ?? 100
+		max_hp: p.stats?.max_hp ?? 100,
+		mount: p.mount || null
 	  });
 	});
 
@@ -3712,7 +3794,8 @@ gameNamespace.on("connection", (socket) => {
 	  const stats = attacker.stats || { min_attack: 1, max_attack: 1 };
 	  const minAtk = stats.min_attack;
 	  const maxAtk = stats.max_attack;
-	  const damage = Math.floor(Math.random() * (maxAtk - minAtk + 1)) + minAtk;
+	  let damage = Math.floor(Math.random() * (maxAtk - minAtk + 1)) + minAtk;
+  if (attacker.mount) damage = Math.floor(damage * 1.1); // 🐎 騎乘中攻擊力 +10%（PvP 同打怪）
 
 	  target.hp = Math.max(0, (target.hp || 0) - damage);
 
