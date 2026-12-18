@@ -14,7 +14,7 @@ $z = intval($_POST['z'] ?? 0);
 $type = $_POST['type'] ?? '';
 
 // 1. 允許的類型
-$allowed_types = ['shop', 'forge', 'enhance', 'pet'];
+$allowed_types = ['shop', 'forge', 'enhance', 'pet', 'mount'];
 
 if (!$user_id || $type === '' || !in_array($type, $allowed_types) 
     || !isset($_POST['x']) || !isset($_POST['y']) || !isset($_POST['z'])) {
@@ -74,7 +74,31 @@ $petMessage = json_encode([
     "lastExpTime" => 0
 ]);
 
-if ($type === 'pet') {
+if ($type === 'mount') {
+    // 🐎 坐騎：每人限一匹（第一版）
+    $stmt = $mysqli->prepare("SELECT COUNT(*) AS cnt FROM mined_npc WHERE user_id=? AND type='mount'");
+    $stmt->bind_param("i", $user_id);
+    $stmt->execute();
+    if ($stmt->get_result()->fetch_assoc()['cnt'] > 0) {
+        echo json_encode(["success" => false, "message" => "你已經有坐騎了，先放生舊的才能召喚新的"]);
+        exit;
+    }
+    // 馬水晶 (69)
+    if (isset($put_item['69']) && $put_item['69'] >= 5) {
+        $targetConfig = [
+            "item_id" => 69,
+            "name" => "馬",
+            "img" => "img/actor/horses.png",
+            "message" => json_encode(["riding" => 0]),
+            "icon_x" => 0,
+            "icon_y" => 0
+        ];
+    } else {
+        echo json_encode(["success" => false, "message" => "缺少馬水晶 (需要 5 個 ID:69)"]);
+        exit;
+    }
+}
+else if ($type === 'pet') {
     // 🐶 狗水晶 (57)
     if (isset($put_item['57']) && $put_item['57'] >= 5) {
         $targetConfig = [

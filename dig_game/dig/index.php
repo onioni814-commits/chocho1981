@@ -263,6 +263,8 @@ require("db.php");
 	  <button id="recruitForgeBtn" style="display: none;">⚠️ 招募鍛造師</button>
 	  <button id="recruitEnhanceBtn" style="display: none;">⚠️ 招募強化師</button>
 	  <button id="recruitPetBtn" style="display:none;">召喚寵物</button>
+	  <button id="recruitMountBtn" style="display:none;">🐎 召喚坐騎</button>
+	  <button id="toggleMountBtn" style="display:none;">🐎 上馬</button>
 	  <div id="soulInfo" style="margin-top:6px; display:none; color:#333;"></div>
 	  <div id="ownerInfo" style="margin-top:6px; display:none; color:white;"></div> 
 	  <span>🧭 座標 <span id="coordDisplay">(0,0,0)</span></span>	

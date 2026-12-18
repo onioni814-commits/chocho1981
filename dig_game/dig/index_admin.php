@@ -234,6 +234,8 @@ if (!in_array((int)$_SESSION['n_login'], $ADMIN_USER_IDS, true)) {
   <button id="recruitForgeBtn" type="button" style="display:none;">招募鍛造師</button>
   <button id="recruitEnhanceBtn" type="button" style="display:none;">招募強化師</button>
   <button id="recruitPetBtn" type="button" style="display:none;">召喚寵物</button>
+  <button id="recruitMountBtn" type="button" style="display:none;">召喚坐騎</button>
+  <button id="toggleMountBtn" type="button" style="display:none;">上馬</button>
   <div id="soulInfo" style="margin-top:6px;display:none;"></div>
   <div id="ownerInfo" style="margin-top:6px;display:none;"></div>
   <span>座標 <span id="coordDisplay">(0,0,0)</span></span>

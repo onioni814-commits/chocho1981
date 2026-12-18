@@ -394,11 +394,14 @@ const spawnBtn = document.getElementById("createSpawnBtn");
 const recruitMerchantBtn = document.getElementById("recruitMerchantBtn");
 const recruitForgeBtn = document.getElementById("recruitForgeBtn");
 const recruitEnhanceBtn = document.getElementById("recruitEnhanceBtn");
+const recruitPetBtnEl = document.getElementById("recruitPetBtn");
+const recruitMountBtnEl = document.getElementById("recruitMountBtn");
 
 
 function hideContextMenuButtons() {
   [buyBtn, sellBtn, buildBtn, build2Btn, buildAutoBtn, placeItemBtn, reclaimItemBtn, ownerInfo,
-   spawnBtn, recruitMerchantBtn, recruitForgeBtn, recruitEnhanceBtn].forEach(el => {
+   spawnBtn, recruitMerchantBtn, recruitForgeBtn, recruitEnhanceBtn, recruitPetBtnEl, recruitMountBtnEl].forEach(el => {
+    if (!el) return;
     el.style.display = "none";
   });
   ownerInfo.innerHTML = "";
@@ -507,7 +510,9 @@ function updateSoulInfo(x, y, z = 0) {
             parseInt(putItem["58"]) || 0,
             parseInt(putItem["59"]) || 0
         );
-        const recruitPetBtn = document.getElementById("recruitPetBtn");		
+        const recruitPetBtn = document.getElementById("recruitPetBtn");
+        const recruitMountBtn = document.getElementById("recruitMountBtn");
+		
 
         toggleNpcRecruit(recruitMerchantBtn, blueCrystal >= 5, x, y, z, "shop");
         toggleNpcRecruit(recruitForgeBtn, yellowCrystal >= 5, x, y, z, "forge");
@@ -516,6 +521,10 @@ function updateSoulInfo(x, y, z = 0) {
             // 🔥 使用最大值判斷
             toggleNpcRecruit(recruitPetBtn, petCrystalMax >= 5, x, y, z, "pet");
         }	
+        // 🐎 坐騎：5 個馬水晶 (69) 召喚
+        if (recruitMountBtn) {
+            toggleNpcRecruit(recruitMountBtn, (parseInt(putItem["69"]) || 0) >= 5, x, y, z, "mount");
+        }
 
         resolve();
       }
@@ -538,6 +547,25 @@ function openContextMenuAt(gxPos, gyPos, gzPos, pageX, pageY) {
 
   const menu = document.getElementById("contextMenu");
   hideContextMenuButtons();
+
+  // 🐎 上馬/下馬按鈕：騎乘中隨時可下馬；未騎乘時自己有馬才顯示
+  const toggleMountBtn = document.getElementById("toggleMountBtn");
+  if (toggleMountBtn) {
+    const myMountNpc = (typeof npcs !== "undefined" && Array.isArray(npcs))
+      ? npcs.find(n => n.type === "mount" && String(n.user_id) === String(window.userId))
+      : null;
+    const mountId = player.mount ? player.mount.id : (myMountNpc ? myMountNpc.id : null);
+    if (mountId) {
+      toggleMountBtn.style.display = "inline-block";
+      toggleMountBtn.textContent = player.mount ? "🐎 下馬" : "🐎 上馬";
+      toggleMountBtn.onclick = () => {
+        socket.emit("toggle_mount", { npc_id: mountId });
+        document.getElementById("contextMenu").style.display = "none";
+      };
+    } else {
+      toggleMountBtn.style.display = "none";
+    }
+  }
 
   // 設定選單位置
   menu.style.left = `${pageX}px`;
@@ -1433,7 +1461,7 @@ function handleMovementOrAttack(e) {
   // 🟢 根據玩家速度計算動態冷卻
   // 假設：每一點 speed 減少 10ms 的間隔
   // ==========================================================
-  const currentSpeed = player.stats.speed || 0;
+  const currentSpeed = (player.stats.speed || 0) + (player.mount ? 50 : 0); // 🐎 騎馬速度 +50
   const speedBonus = currentSpeed; 
   const dynamicCooldown = Math.max(MIN_MOVE_COOLDOWN, BASE_MOVE_COOLDOWN - speedBonus);
 
@@ -1478,8 +1506,8 @@ function handleMovementOrAttack(e) {
     (Number.isFinite(n.z) ? parseInt(n.z) : 0) === nz
   );
   if (npc) {
-    if (npc.type === "pet") {
-      // 寵物可直接穿過，不回傳 true，讓後續移動邏輯執行
+    if (npc.type === "pet" || npc.type === "mount") {
+      // 寵物/坐騎可直接穿過，不回傳 true，讓後續移動邏輯執行
     } else {
       if (handleNpcClick.length >= 3) handleNpcClick(nx, ny, nz);
       else handleNpcClick(nx, ny);
@@ -1520,7 +1548,7 @@ function walkPath(path, onComplete, z) {
 
   // 🟢 1. 計算目前的步頻（與 handleMovementOrAttack 同步）
   const baseCooldown = 200;
-  const currentSpeed = (player.stats && player.stats.speed) || 0;
+  const currentSpeed = ((player.stats && player.stats.speed) || 0) + (player.mount ? 50 : 0); // 🐎 騎馬速度 +50
   const currentCooldown = Math.max(50, baseCooldown - (currentSpeed));
 
   let i = 0;
@@ -1878,6 +1906,9 @@ function handleNpcClick(gx, gy, gz) {
   // --------------------------
   if (npc.type === "pet") {
       openPetInterface(npc);
+  }
+  else if (npc.type === "mount") {
+      openMountInterface(npc);
   }
   // --------------------------
   // 其他 NPC 類型

@@ -48,7 +48,9 @@ $type = $npc['type'];
 $itemId = 0;
 $refund = 5; // 固定退回 5 個
 
-if ($type === 'pet') {
+if ($type === 'mount') {
+    $itemId = 69; // 馬水晶
+} else if ($type === 'pet') {
     // 🐶🐱🐔 寵物特殊判斷：看名字或圖示來決定退哪種水晶
     
     // 優先判斷名字 (如果玩家沒改名)

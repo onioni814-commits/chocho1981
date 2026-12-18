@@ -27,6 +27,7 @@ socket.on("all_players", (playersData) => {
     player.x = me.x ?? 0;
     player.y = me.y ?? 0;
     player.z = me.z ?? 0;
+    player.mount = me.mount || null; // 🐎 騎乘狀態
 	player.stats = me.stats || {};
     loadRegion(player.x, player.y, player.z);
   }
@@ -47,7 +48,7 @@ socket.on("position_update", ({
   name, 
   icon, icon_num, 
   facing, frame, 
-  hp, max_hp, speed 
+  hp, max_hp, speed, mount
 }) => {
   // ==========================================================
   // 🔴 AOI 驗證邏輯 (Debug 用)
@@ -77,6 +78,7 @@ socket.on("position_update", ({
     facing: facing || "down",
     frame: frame ?? 1,
     hp: hp ?? players[uid].hp ?? 100,
+    mount: mount !== undefined ? mount : (players[uid].mount || null), // 🐎
   });
 
   // 🟢 統一將屬性存入 stats 物件
@@ -442,6 +444,7 @@ function handleAllPlayers(data) {
       player.stats.max_hp = pos.maxHp ?? 100;
       player.icon = pos.icon;
       player.icon_num = pos.icon_num;
+      player.mount = pos.mount || null; // 🐎
       // 不加入 players，避免分身
     } else {
       // 其他玩家

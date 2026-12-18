@@ -63,6 +63,7 @@
     if (npc.type === "forge") return "鍛";
     if (npc.type === "enhance") return "強";
     if (npc.type === "pet") return "寵";
+    if (npc.type === "mount") return "馬";
     return (npc.name ? String(npc.name).charAt(0) : "人");
   }
   function npcTypeLabel(npc) {
@@ -71,6 +72,7 @@
     if (npc.type === "forge") return "鍛造師";
     if (npc.type === "enhance") return "強化師";
     if (npc.type === "pet") return "寵物";
+    if (npc.type === "mount") return "坐騎";
     return npc.type || "NPC";
   }
 

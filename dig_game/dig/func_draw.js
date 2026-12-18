@@ -576,6 +576,12 @@ function drawAllNpcs(currentZ) {
   for (const npc of npcs) {
     const nz = Number.isFinite(npc.z) ? npc.z : 0;
     if (nz !== cz) continue; // 只畫同層
+    // 🐎 騎乘中的坐騎改畫在玩家下方，這裡不重複畫
+    if (npc.type === 'mount') {
+      let cfg = {};
+      try { cfg = JSON.parse(npc.message || "{}"); } catch (e) {}
+      if (cfg.riding) continue;
+    }
 
     // =========================================================
     // 🚀 [衝刺動畫] 座標計算 (Dash Calculation)
@@ -679,7 +685,7 @@ function drawAllNpcs(currentZ) {
     // 🏷️ 如果是寵物，加上主人名字
     let displayName = npc.name;
 
-    if (npc.type === 'pet' && npc.user_id) {
+    if ((npc.type === 'pet' || npc.type === 'mount') && npc.user_id) {
         const ownerId = Number(npc.user_id);
         const ownerName = getPlayerName(ownerId);
 
@@ -743,7 +749,7 @@ function dumpCell(gx, gy, gz = (Number.isFinite(player?.z) ? player.z : 0)) {
 
 function triggerTileAnimations(gx, gy, gz, putItem = {}) {
   const cz = Number.isFinite(gz) ? gz : (Number.isFinite(player?.z) ? player.z : 0);
-  const displayIds = ["3", "6", "7", "21", "57", "58", "59"]; 
+  const displayIds = ["3", "6", "7", "21", "57", "58", "59", "69"]; 
   const animRequirements = {};
 
   // ✅ 優化：不要掃描整個圖鑑！只掃描「這格地上實際有放的道具」
@@ -983,7 +989,7 @@ function drawPlayersAndBubbles(currentZ) {
 
           // 名稱
           const nameX = dx * TILE_SIZE + TILE_SIZE / 2;
-          const nameY = dy * TILE_SIZE - 14;
+          const nameY = dy * TILE_SIZE - 14 - (p.mount ? 30 : 0);
           ctx.font = "bold 14px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "bottom";
@@ -999,7 +1005,7 @@ function drawPlayersAndBubbles(currentZ) {
             const barWidth = TILE_SIZE * 0.9;
             const barHeight = 6;
             const barX = dx * TILE_SIZE + (TILE_SIZE - barWidth) / 2;
-            const barY = dy * TILE_SIZE - 10;
+            const barY = dy * TILE_SIZE - 10 - (p.mount ? 30 : 0);
             const percent = Math.max(0, Math.min(1, p.hp / maxHp));
 
             ctx.fillStyle = "black";
@@ -1044,7 +1050,7 @@ function drawPlayersAndBubbles(currentZ) {
 
         const selfName = window.myName || userId;
         const nameX = dx * TILE_SIZE + TILE_SIZE / 2;
-        const nameY = dy * TILE_SIZE - 14;
+        const nameY = dy * TILE_SIZE - 14 - (player.mount ? 30 : 0);
         ctx.font = "bold 14px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
@@ -1064,7 +1070,7 @@ function drawPlayersAndBubbles(currentZ) {
           const barWidth = TILE_SIZE * 0.9;
           const barHeight = 6;
           const barX = dx * TILE_SIZE + (TILE_SIZE - barWidth) / 2;
-          const barY = dy * TILE_SIZE - 10;
+          const barY = dy * TILE_SIZE - 10 - (player.mount ? 30 : 0);
           const percent = Math.max(0, Math.min(1, player.hp / maxHp));
 
           ctx.fillStyle = "black";
@@ -1197,10 +1203,35 @@ function drawPlayerSprite(p, dx, dy, isSelf = false, gz) {
     lungeX = lo.x; lungeY = lo.y;
   }
 
+  // 🐎 騎乘中：先畫馬（同方向、同幀），玩家往上移坐在馬背上
+  const mount = isSelf ? player.mount : p.mount;
+  let rideOffsetX = 0, rideOffsetY = 0, rideClipH = PLAYER_FRAME_HEIGHT;
+  if (mount) {
+    loadPlayerSprite(mount.img || "img/actor/horses.png");
+    const horseImg = playerSprites[mount.img || "img/actor/horses.png"];
+    if (horseImg && horseImg.complete && horseImg.naturalWidth > 0) {
+      const horseSx = frame * PLAYER_FRAME_WIDTH + (mount.icon_x || 0) * charW;
+      const horseSy = (PLAYER_DIRECTIONS[direction] || 0) * PLAYER_FRAME_HEIGHT + (mount.icon_y || 0) * charH;
+      // 馬畫大一點（64px，置中於格子），人物坐在馬背上半部
+      const horseSize = 64;
+      ctx.drawImage(
+        horseImg,
+        horseSx, horseSy, PLAYER_FRAME_WIDTH, PLAYER_FRAME_HEIGHT,
+        dx * TILE_SIZE + lungeX - (horseSize - TILE_SIZE) / 2,
+        dy * TILE_SIZE + lungeY + TILE_SIZE - horseSize,
+        horseSize, horseSize
+      );
+      if (direction === "left")  { rideOffsetX = 8;  rideOffsetY = -32;  rideClipH = 42;}
+      else if (direction === "right") { rideOffsetX = -8; rideOffsetY = -32; rideClipH = 42;}
+      else if (direction === "up") { rideOffsetY = -30; rideClipH = 42; } // 背面：藏腳但保留身體
+      else { rideOffsetY = -30; rideClipH = 32; } // 正面：只畫上半身，不遮馬頭
+    }
+  }
+
   ctx.drawImage(
     img,
-    sx, sy, PLAYER_FRAME_WIDTH, PLAYER_FRAME_HEIGHT,
-    dx * TILE_SIZE + lungeX, dy * TILE_SIZE + lungeY, TILE_SIZE, TILE_SIZE
+    sx, sy, PLAYER_FRAME_WIDTH, rideClipH,
+    dx * TILE_SIZE + lungeX + rideOffsetX, dy * TILE_SIZE + lungeY + rideOffsetY, TILE_SIZE, rideClipH
   );
 }
 

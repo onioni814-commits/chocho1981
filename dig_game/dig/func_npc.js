@@ -2381,3 +2381,60 @@ function closeEnhance() {
   enhanceBox.style.display = "none";
   enhanceBox.innerHTML = "";
 }
+
+
+// ============================================================
+// 🐎 坐騎系統
+// ============================================================
+socket.on("mount_update", ({ userId: uid, mount }) => {
+  if (String(uid) === String(window.userId)) {
+    player.mount = mount || null;
+    if (typeof showPopupMessage === "function") {
+      showPopupMessage(mount ? "🐎 上馬！移動速度 +50、攻擊力 +10%" : "🐎 下馬了", { type: "success" });
+    }
+  } else if (players[uid]) {
+    players[uid].mount = mount || null;
+  }
+  if (typeof scheduleDrawMap === "function") scheduleDrawMap();
+});
+
+socket.on("mount_error", ({ message }) => {
+  if (typeof showPopupMessage === "function") showPopupMessage("⚠️ " + message, { type: "error" });
+  else alert(message);
+});
+
+function openMountInterface(npc) {
+  if (String(npc.user_id) !== String(window.userId)) {
+    const ownerName = (typeof getPlayerName === "function") ? getPlayerName(Number(npc.user_id)) : null;
+    if (typeof showPopupMessage === "function") {
+      showPopupMessage(`這是 ${ownerName || "別人"} 的坐騎`, { type: "info" });
+    }
+    return;
+  }
+  let box = document.getElementById("mountInterface");
+  if (box) box.remove();
+  box = document.createElement("div");
+  box.id = "mountInterface";
+  box.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2000;background:#fff;border:2px solid #8b5a2b;border-radius:12px;padding:20px 26px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.3);font-family:sans-serif;";
+  const riding = !!(player.mount && String(player.mount.id) === String(npc.id));
+  box.innerHTML = `
+    <div style="font-size:20px;font-weight:bold;margin-bottom:6px;">🐎 ${npc.name}</div>
+    <div style="color:#666;font-size:14px;margin-bottom:14px;">騎乘時移動速度 +50、攻擊力 +10%</div>
+    <button id="mountToggleBtn" style="display:block;width:100%;padding:10px;margin-bottom:8px;font-size:16px;font-weight:bold;background:#16a34a;color:#fff;border:none;border-radius:8px;cursor:pointer;">${riding ? "下馬" : "上馬"}</button>
+    <button id="mountDismissBtn" style="display:block;width:100%;padding:8px;margin-bottom:8px;font-size:14px;background:#e5e7eb;border:none;border-radius:8px;cursor:pointer;">👋 放生（退回 5 個馬水晶）</button>
+    <button id="mountCloseBtn" style="display:block;width:100%;padding:8px;font-size:14px;background:#fff;border:1px solid #ccc;border-radius:8px;cursor:pointer;">關閉</button>`;
+  document.body.appendChild(box);
+  box.querySelector("#mountToggleBtn").onclick = () => {
+    socket.emit("toggle_mount", { npc_id: npc.id });
+    box.remove();
+  };
+  box.querySelector("#mountDismissBtn").onclick = () => {
+    if (riding) {
+      if (typeof showPopupMessage === "function") showPopupMessage("⚠️ 先下馬才能放生", { type: "error" });
+      return;
+    }
+    box.remove();
+    dismissNpc(npc, { confirmMsg: `確定要放生 ${npc.name} 嗎？會退回 5 個馬水晶。` });
+  };
+  box.querySelector("#mountCloseBtn").onclick = () => box.remove();
+}
